@@ -37,7 +37,7 @@ const RENAMED = { snack: ["50 squats", "Movement break"], jog: ["Hard 20-minute 
 // Every load and import goes through here, so bad files cannot break the app.
 export function normalise(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
-  const out = { v: 1, profile: null, goals: [], foods: [], skip: [], reps: {}, route: ROUTES[0].id, days: {}, times: { weigh: '07:00', log: '20:30', snacks: ['10:00', '12:30', '15:00', '17:30'] }, lastBackup: null };
+  const out = { v: 2, profile: null, goals: [], foods: [], skip: [], reps: {}, route: ROUTES[0].id, days: {}, times: { weigh: '07:00', log: '20:30', snacks: ['10:00', '12:30', '15:00', '17:30'] }, lastBackup: null };
   const p = s.profile;
   if (p) {
     const q = { name: str(p.name, 30), sex: ['m', 'f', 'x'].includes(p.sex) ? p.sex : 'x', birthYear: num(p.birthYear, 1900, 2100), height: num(p.height, 100, 250), goalWeight: num(p.goalWeight, 30, 400),
@@ -51,6 +51,8 @@ export function normalise(raw) {
     id: str(g.id, 40), name: RENAMED[g.id]?.[0] === g.name ? RENAMED[g.id][1] : str(g.name, 80), type: ['weigh', 'log', 'zone', 'protein', 'steps'].includes(g.type) ? g.type : 'tick', per: g.per === 'week' ? 'week' : 'day',
     target: Math.round(num(g.target, 1, 50) ?? 1), pts: Math.round(num(g.pts, 0, 500) ?? 10), days: Array.isArray(g.days) ? g.days.map(Number).filter(d => d >= 0 && d <= 6) : [],
     how: g.how ? str(g.how, 20) : undefined, created: DATE.test(g.created) ? g.created : undefined, archived: DATE.test(g.archived) ? g.archived : undefined }));
+  // Version 2 made weighing in a daily task for everyone. Stopping it after that is respected.
+  if (out.profile && !(s.v >= 2)) { const g = out.goals.find(g => g.type === 'weigh'); if (g) delete g.archived; else out.goals.unshift({ ...DEFAULT_GOALS.find(g => g.type === 'weigh'), days: [], how: undefined, created: key(new Date()), archived: undefined }); }
   out.foods = (Array.isArray(s.foods) ? s.foods : []).filter(f => f && f.id && f.n).map(f => ({ id: str(f.id, 60), n: str(f.n, 80), s: str(f.s, 80), k: num(f.k, 0, 10000) ?? 0, p: num(f.p, 0, 500) ?? 0, c: CATS.includes(f.c) ? f.c : 'Meals', f: !!f.f }));
   for (const [i, n] of Object.entries(s.reps || {})) { const v = num(n, 1, 1000); if (v && OPTIONS.some(o => o.id === i && o.reps)) out.reps[i] = Math.round(v); }
   if (ROUTES.some(r => r.id === s.route)) out.route = s.route;
@@ -59,7 +61,7 @@ export function normalise(raw) {
     if (!DATE.test(k) || !d) continue;
     const ticks = {};
     for (const [g, n] of Object.entries(d.ticks || {})) { const v = num(n, 1, 100); if (v) ticks[str(g, 40)] = Math.round(v); }
-    out.days[k] = { w: num(d.w, 30, 400), wt: TIME.test(d.wt) ? d.wt : undefined, waist: num(d.waist, 30, 250), steps: num(d.steps, 0, 200000), closed: !!d.closed, sleep: num(d.sleep, 0, 24), hunger: num(d.hunger, 1, 5), note: d.note ? str(d.note, 1000) : undefined, ticks,
+    out.days[k] = { ...weighs((Array.isArray(d.wi) ? d.wi : [{ w: d.w, t: d.wt }]).map(x => ({ w: num(x?.w, 30, 400), t: TIME.test(x?.t) ? x.t : undefined })).filter(x => x.w)), waist: num(d.waist, 30, 250), steps: num(d.steps, 0, 200000), closed: !!d.closed, sleep: num(d.sleep, 0, 24), hunger: num(d.hunger, 1, 5), note: d.note ? str(d.note, 1000) : undefined, ticks,
       moves: (Array.isArray(d.moves) ? d.moves : []).filter(m => m && m.n).map(m => ({ g: str(m.g, 40), id: str(m.id, 40), n: str(m.n, 80), sq: num(m.sq, 0, 5000) || undefined })),
       food: (Array.isArray(d.food) ? d.food : []).filter(f => f && f.n).map(f => ({ e: str(f.e, 40), id: str(f.id, 60), n: str(f.n, 80), k: num(f.k, 0, 10000) ?? 0, p: num(f.p, 0, 500) ?? 0, q: num(f.q, 0.25, 20) ?? 1, m: ['Breakfast', 'Lunch', 'Dinner', 'Snack'].includes(f.m) ? f.m : 'Snack' })),
       t: d.t ? { k: num(d.t.k, 800, 8000), p: num(d.t.p, 0, 500), s: num(d.t.s, 500, 100000) } : undefined };
@@ -72,6 +74,9 @@ export function normalise(raw) {
   return out;
 }
 
+// A day can hold several weigh-ins. The first one is the day's weight (w, wt), so the trend compares like with like.
+export function weighs(list) { const wi = [...list].sort((a, b) => (a.t || '').localeCompare(b.t || '')); return { wi, w: wi[0]?.w, wt: wi[0]?.t }; }
+export const clock = t => { if (!t) return ''; const [h, m] = t.split(':'); return `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}`; };
 export const dayOf = (s, k) => s.days[k] || { food: [], ticks: {}, moves: [] };
 export const kcalOf = d => Math.round(d.food.reduce((a, f) => a + f.k * f.q, 0));
 export const proteinOf = d => Math.round(d.food.reduce((a, f) => a + f.p * f.q, 0));
@@ -113,10 +118,18 @@ export function streak(s, today) {
   return { n, best, rest };
 }
 
-export const weights = s => Object.keys(s.days).filter(k => s.days[k].w).sort().map(k => ({ k, w: s.days[k].w }));
+export const weights = s => Object.keys(s.days).filter(k => s.days[k].w).sort().map(k => ({ k, w: s.days[k].w, at: s.days[k].wt }));
+// Your starting weight is your first weigh-in, so fixing or deleting a wrong one fixes your progress too.
+export const startWeight = s => weights(s)[0]?.w ?? s.profile.startWeight;
+// How far weigh-ins sit from the trend at each time of day. Needs 3 or more in at least two parts of the day.
+export function timeOfDay(s) {
+  const tr = new Map(trend(s).map(x => [x.k, x.t])), b = [['Morning', '00:00', '11:00'], ['Middle of the day', '11:00', '17:00'], ['Evening', '17:00', '24:00']].map(([name, from, to]) => {
+    const v = Object.entries(s.days).flatMap(([k, d]) => (d.wi || []).filter(x => x.t >= from && x.t < to).map(x => x.w - tr.get(k))); return { name, n: v.length, diff: mean(v) }; }).filter(x => x.n >= 3);
+  return b.length > 1 ? b : [];
+}
 export function trend(s) {
   let t = null, prev = null;
-  return weights(s).map(({ k, w }) => { t = t === null ? w : t + (1 - 0.9 ** diffDays(prev, k)) * (w - t); prev = k; return { k, w, t }; });
+  return weights(s).map(({ k, w, at }) => { t = t === null ? w : t + (1 - 0.9 ** diffDays(prev, k)) * (w - t); prev = k; return { k, w, t, at }; });
 }
 export const currentWeight = s => { const t = trend(s); return t.length ? t[t.length - 1].t : s.profile?.startWeight; };
 
@@ -229,6 +242,7 @@ export function nextUp(s, today, now) {
   if (hm < '12:00' && yd.food.length && !yd.closed) return { act: 'close', arg: y, title: "Finish yesterday's log", text: `You logged ${kcalOf(yd)} calories. Was that everything?`, btn: 'Finish yesterday' };
   const sn = s.goals.find(g => g.id === 'snack' && !g.archived);
   if (sn) { const due = Math.min(sn.target, s.times.snacks.filter(t => t <= hm).length), n = d.ticks.snack || 0; if (n < due && hm < '21:30') { const o = suggest(s, "snack", today); return { act: "did", arg: o.id, swap: "snack", reps: o.reps ? o.id : "", title: `${o.title}: ${amount(s, o)}`, text: `Movement break ${n + 1} of ${sn.target}. ${o.intro}`, btn: "Done" }; } }
+  if (!d.w && hm >= '12:00') return { act: 'weigh', title: 'You have not weighed in today', text: 'Later in the day usually reads a little higher. The time is saved with it.', btn: 'Weigh in' };
   if (hm >= '13:00' && !d.food.length) return { act: 'food', title: 'Nothing logged yet', text: 'What have you had so far? Tap it in.', btn: 'Log food' };
   const w = s.goals.find(g => g.per === 'week' && g.type === 'tick' && !g.archived && g.days.includes(now.getDay()) && !isDone(s, g, today) && !d.ticks[g.id]);
   if (w && GROUPS[w.how]) { const o = suggest(s, w.how, today); return { act: "did", arg: o.id, swap: w.how, title: `Today: ${o.title.toLowerCase()}`, text: `${o.time}. ${o.intro} Worth ${w.pts} m.`, btn: "Done" }; }
@@ -253,6 +267,15 @@ export const unswap = group => { turn[group] = 0; };
 export const suggest = (s, group, today) => { const r = ranked(s, group, today); return r[(turn[group] || 0) % r.length]; };
 // Which goal an exercise counts towards. Indoor cardio stands in for a jog if it has no goal of its own.
 export const goalFor = (s, group) => { const f = g => s.goals.find(x => !x.archived && x.type === 'tick' && x.how === g); return f(group) || (group === 'indoor' ? f('jog') : undefined); };
+
+// Clears one kind of log from the given days. Foods, goals and targets stay.
+export function clearLogs(s, what, ks = Object.keys(s.days)) {
+  for (const k of ks) { const d = s.days[k]; if (!d) continue;
+    if (what === 'all') delete s.days[k];
+    if (what === 'weight') { Object.assign(d, weighs([])); d.waist = undefined; }
+    if (what === 'food') { d.food = []; d.closed = false; }
+    if (what === 'move') { d.steps = undefined; d.ticks = {}; d.moves = []; } }
+}
 
 export const kg = w => { const r = Math.round(w * 100) / 100; return Math.abs(r * 10 - Math.round(r * 10)) > 1e-6 ? r.toFixed(2) : r.toFixed(1); };
 export function weighNote(s, k) { // how a weigh-in compares with the one before

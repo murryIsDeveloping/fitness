@@ -73,10 +73,10 @@ export function report(s, today, days) {
     'Look at the foods I actually eat and suggest specific swaps.', 'Give me the 1 to 3 most useful changes for the next two weeks, with numbers.', 'Say what is going well. If something is unclear, ask me before guessing.', 'Do not suggest a calorie target below ' + L.kcalFloor(p) + '. Flag anything I should see a doctor about.']
     .forEach((t, i) => d.text(`${i + 1}. ${t}`, { gap: 1, x: 55 }));
   d.h('About me');
-  d.text(`${{ m: 'Male', f: 'Female', x: 'Sex not stated' }[p.sex]}, about ${new Date().getFullYear() - p.birthYear} years old, ${p.height} cm. Started ${p.startDate} at ${p.startWeight} kg. Goal ${p.goalWeight} kg, planned pace ${p.pace} kg a week.`);
+  d.text(`${{ m: 'Male', f: 'Female', x: 'Sex not stated' }[p.sex]}, about ${new Date().getFullYear() - p.birthYear} years old, ${p.height} cm. Started ${p.startDate} at ${L.startWeight(s)} kg. Goal ${p.goalWeight} kg, planned pace ${p.pace} kg a week.`);
   d.text(`Daily targets: ${p.kcal} kcal, ${p.protein} g protein, ${p.steps} steps. Formula-estimated maintenance: ${pl.tdee} kcal (Mifflin-St Jeor, activity x${L.ACTIVITY[p.activity]}). Exercise calories are not added back.`);
   d.h('Where I am now');
-  d.text(`Trend weight ${f1(a.current)} kg (${(a.current - p.startWeight).toFixed(1)} kg since the start). Last 28 days: ${a.rate == null ? 'not enough weigh-ins for a rate' : a.rate.toFixed(2) + ' kg a week'}. Streak ${st.n} days, best ${st.best}.`);
+  d.text(`Trend weight ${f1(a.current)} kg (${(a.current - L.startWeight(s)).toFixed(1)} kg since the start). Last 28 days: ${a.rate == null ? 'not enough weigh-ins for a rate' : a.rate.toFixed(2) + ' kg a week'}. Streak ${st.n} days, best ${st.best}.`);
   d.text(`Last 28 days, using days that look complete (finished in the app, or at least 60% of target logged): average ${a.avg ? Math.round(a.avg) : '-'} kcal and ${a.prot ? Math.round(a.prot) : '-'} g protein. ${Math.round(a.cover * 100)}% of days look complete. Average steps ${a.steps ? Math.round(a.steps) : '-'}.${a.maint ? ` Maintenance estimated from my own data: ${a.maint} kcal.` : ''}`);
   d.text("Lifetime totals: " + L.milestones(s, today).map(m => `${m.name.toLowerCase()} ${m.id === "lost" ? m.v.toFixed(1) : Math.floor(m.v)} ${m.unit}`).join(", ") + ".");
   if (a.findings.length) { d.text("The app's own checks flagged:", { gap: 1 }); a.findings.forEach(f => d.text(`- ${f.title}: ${f.why}`, { gap: 1, x: 55 })); }
@@ -95,6 +95,9 @@ export function report(s, today, days) {
   if (cnt.size) { d.h('Foods I eat most, by total calories'); d.table(['Food', 'Times', 'Total kcal'], [...cnt].sort((x, y) => y[1].k - x[1].k).slice(0, 25).map(([n, c]) => [n.slice(0, 55), c.n, Math.round(c.k)]), [45, 330, 400]); }
   const mv = new Map(); for (const k of ks) for (const m of s.days[k].moves || []) { const c = mv.get(m.n) || { n: 0 }; c.n++; c.k = k; mv.set(m.n, c); }
   if (mv.size) { d.h("Exercise I did"); d.table(["What", "Times", "Last done"], [...mv].sort((x, y) => y[1].n - x[1].n).map(([n, c]) => [n.slice(0, 55), c.n, c.k]), [45, 330, 400]); }
+  const wi = ks.filter(k => s.days[k].wi?.some(x => x.t)), tod = L.timeOfDay(s);
+  if (wi.length) { d.h('Weigh-in times, 24-hour'); d.text('The first weigh-in of a day is the one used for the trend.', { gap: 2 }); if (tod.length) d.text('Average difference from trend: ' + tod.map(x => `${x.name.toLowerCase()} ${x.diff >= 0 ? '+' : ''}${x.diff.toFixed(1)} kg (${x.n} weigh-ins)`).join(', ') + '.', { gap: 2 });
+    d.text(wi.map(k => `${k}: ${s.days[k].wi.map(x => `${L.kg(x.w)}${x.t ? ' at ' + x.t : ''}`).join(', ')}`).join('; '), { size: 8.5 }); }
   const waist = ks.filter(k => s.days[k].waist); if (waist.length) { d.h('Waist, cm'); d.text(waist.map(k => `${k}: ${s.days[k].waist}`).join('   ')); }
   const notes = ks.filter(k => s.days[k].note); if (notes.length) { d.h('My notes'); notes.forEach(k => d.text(`${k}: ${s.days[k].note.replace(/\s+/g, ' ')}`, { gap: 1 })); }
   const fk = ks.filter(k => s.days[k].food.length).slice(-28);
