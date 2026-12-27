@@ -1,5 +1,5 @@
 // SVG charts as strings, plus one shared hover/tap tooltip handler.
-import { diffDays, fmtDay, addDays, weekStart, dayScore } from './logic.js';
+import { diffDays, fmtDay, addDays, weekStart, dayScore, kg } from './logic.js';
 const W = 360, H = 200, L = 36, R = 10, T = 12, B = 24;
 const hits = (pts) => `data-pts="${encodeURIComponent(JSON.stringify(pts))}"`;
 
@@ -16,7 +16,7 @@ export function weightChart(tr, goal) {
   if (goal >= lo && goal <= hi) g += `<line class="ref" x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}"/><text x="${L + 4}" y="${y(goal) - 5}">Goal ${goal}</text>`;
   const end = tr[tr.length - 1];
   return `<div class="legend"><span><i class="dot"></i>Weigh-in</span><span><i class="ln"></i>Trend</span></div>
-  <div class="chart" ${hits(tr.map(p => ({ x: x(p.k), y: y(p.t), t: `${fmtDay(p.k)}: ${p.w} kg, trend ${p.t.toFixed(1)}` })))}><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight from ${tr[0].w} to ${end.w} kg, trend now ${end.t.toFixed(1)}">${g}
+  <div class="chart" ${hits(tr.map(p => ({ x: x(p.k), y: y(p.t), t: `${fmtDay(p.k)}: ${kg(p.w)} kg, trend ${p.t.toFixed(2)}` })))}><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight from ${tr[0].w} to ${end.w} kg, trend now ${end.t.toFixed(1)}">${g}
   ${tr.map(p => `<circle class="raw" cx="${x(p.k)}" cy="${y(p.w)}" r="2.5"/>`).join('')}
   <path class="trend" d="${tr.map((p, i) => (i ? 'L' : 'M') + x(p.k).toFixed(1) + ' ' + y(p.t).toFixed(1)).join('')}"/><circle class="end" cx="${x(end.k)}" cy="${y(end.t)}" r="5"/>
   <text x="${L}" y="${H - 6}">${fmtDay(a, { day: 'numeric', month: 'short' })}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${fmtDay(end.k, { day: 'numeric', month: 'short' })}</text><line class="cross" y1="${T}" y2="${H - B}"/></svg><div class="tip" hidden></div></div>`;

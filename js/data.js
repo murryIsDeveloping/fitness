@@ -126,11 +126,11 @@ export const MEALS = ['Breakfast', 'Lunch', 'Dinner', 'Snack'];
 export const DEFAULT_GOALS = [
   { id: 'weigh', name: 'Weigh in', type: 'weigh', per: 'day', target: 1, pts: 10 },
   { id: 'steps', name: '10,000 steps', type: 'steps', per: 'day', target: 1, pts: 20 },
-  { id: 'snack', name: '50 squats', type: 'tick', per: 'day', target: 4, pts: 5, how: 'snack' },
+  { id: 'snack', name: 'Movement break', type: 'tick', per: 'day', target: 4, pts: 5, how: 'snack' },
   { id: 'log', name: 'Log everything I ate', type: 'log', per: 'day', target: 1, pts: 15 },
   { id: 'zone', name: 'Land in the calorie zone', type: 'zone', per: 'day', target: 1, pts: 20 },
   { id: 'protein', name: 'Hit protein', type: 'protein', per: 'day', target: 1, pts: 10 },
-  { id: 'jog', name: 'Hard 20-minute jog', type: 'tick', per: 'week', target: 3, pts: 40, days: [1, 3, 6], how: 'jog' },
+  { id: 'jog', name: 'Jog', type: 'tick', per: 'week', target: 3, pts: 40, days: [1, 3, 6], how: 'jog' },
   { id: 'climb', name: 'Indoor climb', type: 'tick', per: 'week', target: 1, pts: 60, days: [], how: 'climb' },
   { id: 'legs', name: 'Leg workout', type: 'tick', per: 'week', target: 1, pts: 40, days: [2], how: 'legs' },
   { id: 'full', name: 'Full-body workout', type: 'tick', per: 'week', target: 1, pts: 40, days: [5], how: 'full' },
@@ -142,31 +142,17 @@ export const GOAL_IDEAS = [
   { name: 'In bed by 10:30', per: 'day', target: 1, pts: 10 },
   { name: 'Cook lunches for the week', per: 'week', target: 1, pts: 40, days: [0] },
   { name: 'Long walk or hike', per: 'week', target: 1, pts: 50, days: [0] },
+  { name: 'Indoor cardio', per: 'week', target: 1, pts: 40, days: [], how: 'indoor' },
   { name: 'Swim or cycle, 30 minutes', per: 'week', target: 1, pts: 40 },
   { name: 'Ab finisher', per: 'week', target: 1, pts: 15, days: [3], how: 'abs' },
 ];
 
-export const WORKOUTS = {
-  legs: { title: 'Leg workout', time: '20 to 25 minutes', intro: 'Three rounds. Rest a minute between rounds. Your last two reps should feel slow.', moves: [
-    ['Squats', '15', 'Hold a loaded backpack once 15 is easy.'], ['Reverse lunges', '10 each leg', 'Step back, back knee close to the floor.'],
-    ['Glute bridges', '15', 'Pause two seconds at the top.'], ['Split squats', '8 each leg', 'Back foot on a couch when you are ready.'], ['Calf raises', '20', 'On a step if you have one.']] },
-  full: { title: 'Full-body workout', time: '20 to 25 minutes', intro: 'Three rounds, one minute rest between rounds. Add a rep each week.', moves: [
-    ['Push-ups', '8 to 12', 'Hands on a bench or kitchen counter to make them easier.'], ['Squats', '15', 'Chest up, heels down.'],
-    ['Backpack rows', '12 each arm', 'Lean on a chair, pull the bag to your hip.'], ['Hip hinges', '12', 'Hold the backpack, push your hips back.'], ['Plank', '30 seconds', 'Stop when your hips sag.']] },
-  abs: { title: 'Ab finisher', time: '6 minutes', intro: 'Good for your climbing and your back. It will not burn belly fat, so do it after something bigger. Two rounds.', moves: [
-    ['Dead bugs', '10 each side', 'Lower back stays on the floor.'], ['Plank', '40 seconds', ''], ['Side plank', '20 seconds each side', ''], ['Leg lowers', '10', 'Bend your knees if your back lifts.']] },
-  jog: { title: 'Hard 20-minute jog', time: '30 minutes with warm-up', intro: 'Hard means you can only get out a few words at a time. Build up to it over a few weeks.', moves: [
-    ['Warm up', '5 minutes', 'Brisk walk into an easy jog.'], ['Weeks 1 and 2', '10 rounds', '1 minute jog, 1 minute walk.'],
-    ['Weeks 3 and 4', '5 rounds', '3 minutes jog, 1 minute walk.'], ['Week 5 on', '20 minutes', 'Continuous. Then try to go a bit further in the same time.'], ['Cool down', '5 minutes', 'Walk it off. This counts towards your steps.']] },
-  climb: { title: 'Indoor climb', time: '60 to 90 minutes', intro: 'Volume burns more than projecting. Keep moving.', moves: [
-    ['Warm up', '10 minutes', 'Easy routes, big holds.'], ['Volume', '30 minutes', 'Plenty of routes a grade or two below your limit, short rests.'], ['Projects', '20 minutes', 'The fun, hard stuff.'], ['After', '', 'Have a protein meal ready. Post-climb hunger is where the calories sneak back in.']] },
-  snack: { title: 'Squat breaks', time: '2 minutes each', intro: 'Stop what you are doing and move. Breaking up sitting matters as much as the burn.', moves: [
-    ['Week 1', '20 squats', 'Going straight to 200 a day will leave you very sore.'], ['Week 2', '35 squats', ''], ['Week 3 on', '50 squats', 'Split them 25 and 25 if you need to.'], ['Knees sore?', 'Swap it', '20 incline push-ups, or two minutes of stairs.']] },
-};
-
+// [name, metres, what it is]
 export const PEAKS = [
-  ["Arthur's Seat", 251], ['Table Mountain', 1085], ['Ben Nevis', 1345], ['Mount Kosciuszko', 2228], ['Mount Olympus', 2917],
-  ['Mount Fuji', 3776], ['Matterhorn', 4478], ['Mont Blanc', 4806], ['Kilimanjaro', 5895], ['Denali', 6190], ['Aconcagua', 6961], ['K2', 8611], ['Everest', 8849],
+  ["Arthur's Seat", 251, 'The hill above Edinburgh. A warm-up.'], ['Table Mountain', 1085, 'The flat-topped one over Cape Town.'], ['Ben Nevis', 1345, 'The highest in the UK.'],
+  ['Mount Kosciuszko', 2228, 'The highest on mainland Australia.'], ['Mount Olympus', 2917, 'Home of the Greek gods.'], ['Mount Fuji', 3776, 'The highest in Japan.'], ['Matterhorn', 4478, 'The pointy one in the Alps.'],
+  ['Mont Blanc', 4806, 'The highest in the Alps.'], ['Kilimanjaro', 5895, 'The highest in Africa.'], ['Denali', 6190, 'The highest in North America.'], ['Aconcagua', 6961, 'The highest in South America.'],
+  ['K2', 8611, 'Second highest on Earth, and harder than Everest.'], ['Everest', 8849, 'The top of the world.'],
 ];
 
 export const GUIDES = [
@@ -195,4 +181,28 @@ export const GUIDES = [
 <p>Log it anyway. You earn the logging metres even when you go over, because honest data is what fixes a stall.</p><p>Do not skip meals the next day to make up for it. Go back to the normal target. One 1,000-calorie blowout is a small part of a kilo.</p><p>Miss once, that is life. Try not to miss twice in a row.</p>` },
   { id: 'safe', title: 'Staying safe', body: `
 <p>Talk to a doctor before the hard jogs if you have a heart condition, high blood pressure, diabetes, or you take medication that a change in weight or diet could affect, or if you have been inactive for a long time. Stop and get help for chest pain, faintness, or unusual breathlessness.</p><p>Losing more than about 1% of your body weight a week for several weeks costs you muscle. The app will tell you to eat more if that happens.</p><p>If tracking starts to feel obsessive or distressing, stop and talk to someone you trust or a doctor.</p>` },
+];
+
+// Walking routes, road distances in km, rounded. Your steps move you along.
+const MS = [['Melbourne', 0], ['Seymour', 100], ['Benalla', 210], ['Albury', 325], ['Gundagai', 505], ['Yass', 605], ['Goulburn', 690], ['Mittagong', 775], ['Sydney', 880]];
+const BS = [['Brisbane', 0], ['Gold Coast', 80], ['Byron Bay', 165], ['Grafton', 320], ['Coffs Harbour', 400], ['Port Macquarie', 550], ['Newcastle', 765], ['Sydney', 920]];
+const back = r => r.map(([n, k]) => [n, r.at(-1)[1] - k]).reverse();
+export const ROUTES = [
+  { id: 'mel-syd', stops: MS }, { id: 'bne-syd', stops: BS }, { id: 'syd-mel', stops: back(MS) }, { id: 'syd-bne', stops: back(BS) },
+  { id: 'lap', title: 'Lap of Australia', stops: [['Sydney', 0], ['Brisbane', 920], ['Rockhampton', 1540], ['Townsville', 2260], ['Cairns', 2600], ['Darwin', 5400], ['Broome', 7270], ['Perth', 9500], ['Adelaide', 12200], ['Melbourne', 12930], ['Sydney again', 13810]] },
+].map(r => ({ title: `${r.stops[0][0]} to ${r.stops.at(-1)[0]}`, ...r }));
+
+// Lifetime totals. [id, name, unit, steps on the ladder]
+export const LADDERS = [
+  ['km', 'Walked', 'km', [10, 42, 100, 250, 500, 1000, 2000, 5000, 10000]],
+  ['steps', 'Steps', 'steps', [5e4, 1e5, 25e4, 5e5, 1e6, 2e6, 5e6, 1e7]],
+  ['squats', 'Squats', 'squats', [100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000]],
+  ['jogs', 'Jogs', 'jogs', [1, 5, 10, 25, 50, 100, 200, 500]],
+  ['climbs', 'Climbs', 'climbs', [1, 5, 10, 25, 50, 100, 200]],
+  ['workouts', 'Workouts', 'workouts', [1, 5, 10, 25, 50, 100, 250]],
+  ['breaks', 'Movement breaks', 'breaks', [10, 50, 100, 250, 500, 1000, 2500, 5000]],
+  ['lost', 'Weight lost', 'kg', [1, 2, 3, 5, 7.5, 10, 15, 20, 30]],
+  ['logs', 'Full food logs', 'days', [7, 30, 60, 100, 200, 365]],
+  ['streak', 'Best streak', 'days', [7, 14, 30, 60, 100, 200, 365]],
+  ['weeks', 'Perfect weeks', 'weeks', [1, 4, 10, 25, 52]],
 ];

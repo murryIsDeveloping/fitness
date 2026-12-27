@@ -1,5 +1,6 @@
 // Pure functions over the state object. No DOM here, so tests can run it directly.
-import { DEFAULT_GOALS, PEAKS, CATS, SLOT_CATS } from './data.js';
+import { DEFAULT_GOALS, PEAKS, CATS, SLOT_CATS, ROUTES, LADDERS } from './data.js';
+import { OPTIONS, GROUPS, SQUATS } from "./moves.js";
 
 export const pad = n => String(n).padStart(2, '0');
 export const key = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -30,10 +31,13 @@ const num = (v, lo, hi) => { if (v === null || v === undefined || v === '') retu
 const str = (v, max = 200) => String(v ?? '').slice(0, max);
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
 
+// Goals whose built-in name changed. Names you typed yourself are left alone.
+const RENAMED = { snack: ["50 squats", "Movement break"], jog: ["Hard 20-minute jog", "Jog"] };
+
 // Every load and import goes through here, so bad files cannot break the app.
 export function normalise(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
-  const out = { v: 1, profile: null, goals: [], foods: [], days: {}, times: { weigh: '07:00', log: '20:30', snacks: ['10:00', '12:30', '15:00', '17:30'] }, lastBackup: null };
+  const out = { v: 1, profile: null, goals: [], foods: [], skip: [], reps: {}, route: ROUTES[0].id, days: {}, times: { weigh: '07:00', log: '20:30', snacks: ['10:00', '12:30', '15:00', '17:30'] }, lastBackup: null };
   const p = s.profile;
   if (p) {
     const q = { name: str(p.name, 30), sex: ['m', 'f', 'x'].includes(p.sex) ? p.sex : 'x', birthYear: num(p.birthYear, 1900, 2100), height: num(p.height, 100, 250), goalWeight: num(p.goalWeight, 30, 400),
@@ -44,15 +48,19 @@ export function normalise(raw) {
     }
   }
   out.goals = (Array.isArray(s.goals) ? s.goals : DEFAULT_GOALS).filter(g => g && g.id && g.name).map(g => ({
-    id: str(g.id, 40), name: str(g.name, 80), type: ['weigh', 'log', 'zone', 'protein', 'steps'].includes(g.type) ? g.type : 'tick', per: g.per === 'week' ? 'week' : 'day',
+    id: str(g.id, 40), name: RENAMED[g.id]?.[0] === g.name ? RENAMED[g.id][1] : str(g.name, 80), type: ['weigh', 'log', 'zone', 'protein', 'steps'].includes(g.type) ? g.type : 'tick', per: g.per === 'week' ? 'week' : 'day',
     target: Math.round(num(g.target, 1, 50) ?? 1), pts: Math.round(num(g.pts, 0, 500) ?? 10), days: Array.isArray(g.days) ? g.days.map(Number).filter(d => d >= 0 && d <= 6) : [],
     how: g.how ? str(g.how, 20) : undefined, created: DATE.test(g.created) ? g.created : undefined, archived: DATE.test(g.archived) ? g.archived : undefined }));
   out.foods = (Array.isArray(s.foods) ? s.foods : []).filter(f => f && f.id && f.n).map(f => ({ id: str(f.id, 60), n: str(f.n, 80), s: str(f.s, 80), k: num(f.k, 0, 10000) ?? 0, p: num(f.p, 0, 500) ?? 0, c: CATS.includes(f.c) ? f.c : 'Meals', f: !!f.f }));
+  for (const [i, n] of Object.entries(s.reps || {})) { const v = num(n, 1, 1000); if (v && OPTIONS.some(o => o.id === i && o.reps)) out.reps[i] = Math.round(v); }
+  if (ROUTES.some(r => r.id === s.route)) out.route = s.route;
+  out.skip = (Array.isArray(s.skip) ? s.skip : []).filter(i => OPTIONS.some(o => o.id === i));
   for (const [k, d] of Object.entries(s.days || {})) {
     if (!DATE.test(k) || !d) continue;
     const ticks = {};
     for (const [g, n] of Object.entries(d.ticks || {})) { const v = num(n, 1, 100); if (v) ticks[str(g, 40)] = Math.round(v); }
     out.days[k] = { w: num(d.w, 30, 400), wt: TIME.test(d.wt) ? d.wt : undefined, waist: num(d.waist, 30, 250), steps: num(d.steps, 0, 200000), closed: !!d.closed, sleep: num(d.sleep, 0, 24), hunger: num(d.hunger, 1, 5), note: d.note ? str(d.note, 1000) : undefined, ticks,
+      moves: (Array.isArray(d.moves) ? d.moves : []).filter(m => m && m.n).map(m => ({ g: str(m.g, 40), id: str(m.id, 40), n: str(m.n, 80), sq: num(m.sq, 0, 5000) || undefined })),
       food: (Array.isArray(d.food) ? d.food : []).filter(f => f && f.n).map(f => ({ e: str(f.e, 40), id: str(f.id, 60), n: str(f.n, 80), k: num(f.k, 0, 10000) ?? 0, p: num(f.p, 0, 500) ?? 0, q: num(f.q, 0.25, 20) ?? 1, m: ['Breakfast', 'Lunch', 'Dinner', 'Snack'].includes(f.m) ? f.m : 'Snack' })),
       t: d.t ? { k: num(d.t.k, 800, 8000), p: num(d.t.p, 0, 500), s: num(d.t.s, 500, 100000) } : undefined };
   }
@@ -64,7 +72,7 @@ export function normalise(raw) {
   return out;
 }
 
-export const dayOf = (s, k) => s.days[k] || { food: [], ticks: {} };
+export const dayOf = (s, k) => s.days[k] || { food: [], ticks: {}, moves: [] };
 export const kcalOf = d => Math.round(d.food.reduce((a, f) => a + f.k * f.q, 0));
 export const proteinOf = d => Math.round(d.food.reduce((a, f) => a + f.p * f.q, 0));
 export const targetsOf = (s, d) => ({ k: d.t?.k ?? s.profile.kcal, p: d.t?.p ?? s.profile.protein, s: d.t?.s ?? s.profile.steps });
@@ -202,7 +210,7 @@ export function analyse(s, today) {
 export function burnTable(kg) {
   const net = (met, min) => Math.round((met - 1) * 3.5 * kg / 200 * min / 5) * 5;
   return [['10,000 steps', net(3.5, 95), 'Daily, easy on the body'], ['Indoor climb, 1 hour', net(5.8, 60), 'Fun, so you will keep doing it'], ['Hard jog, 20 min', net(9.8, 20), 'Best burn per minute'],
-    ['Leg or full-body workout', net(5, 25), 'Keeps muscle while you lose fat'], ['4 x 50 squats', net(5, 10), 'Breaks up sitting'], ['Ab workout, 10 min', net(3.8, 10), 'Core strength, little fat loss']];
+    ['Leg or full-body workout', net(5, 25), 'Keeps muscle while you lose fat'], ['4 movement breaks', net(5, 10), 'Breaks up sitting'], ['Ab workout, 10 min', net(3.8, 10), 'Core strength, little fat loss']];
 }
 
 export const slotFor = h => h < 11 ? 'Breakfast' : h < 15 ? 'Lunch' : h >= 17 && h < 21 ? 'Dinner' : 'Snack';
@@ -220,20 +228,61 @@ export function nextUp(s, today, now) {
   if (!d.w && hm < '12:00') return { act: 'weigh', title: "What's your weight today?", text: 'After the toilet, before breakfast.', btn: 'Weigh in' };
   if (hm < '12:00' && yd.food.length && !yd.closed) return { act: 'close', arg: y, title: "Finish yesterday's log", text: `You logged ${kcalOf(yd)} calories. Was that everything?`, btn: 'Finish yesterday' };
   const sn = s.goals.find(g => g.id === 'snack' && !g.archived);
-  if (sn) { const due = Math.min(sn.target, s.times.snacks.filter(t => t <= hm).length), n = d.ticks.snack || 0; if (n < due && hm < '21:30') return { act: 'tick', arg: 'snack', title: `Stand up. ${sn.name}.`, text: `Break ${n + 1} of ${sn.target}. It takes two minutes.`, btn: 'Done' }; }
+  if (sn) { const due = Math.min(sn.target, s.times.snacks.filter(t => t <= hm).length), n = d.ticks.snack || 0; if (n < due && hm < '21:30') { const o = suggest(s, "snack", today); return { act: "did", arg: o.id, swap: "snack", reps: o.reps ? o.id : "", title: `${o.title}: ${amount(s, o)}`, text: `Movement break ${n + 1} of ${sn.target}. ${o.intro}`, btn: "Done" }; } }
   if (hm >= '13:00' && !d.food.length) return { act: 'food', title: 'Nothing logged yet', text: 'What have you had so far? Tap it in.', btn: 'Log food' };
   const w = s.goals.find(g => g.per === 'week' && g.type === 'tick' && !g.archived && g.days.includes(now.getDay()) && !isDone(s, g, today) && !d.ticks[g.id]);
-  if (w) return { act: 'tick', arg: w.id, how: w.how, title: `Today: ${w.name.toLowerCase()}`, text: `Worth ${w.pts} m.`, btn: 'Done' };
+  if (w && GROUPS[w.how]) { const o = suggest(s, w.how, today); return { act: "did", arg: o.id, swap: w.how, title: `Today: ${o.title.toLowerCase()}`, text: `${o.time}. ${o.intro} Worth ${w.pts} m.`, btn: "Done" }; }
+  if (w) return { act: "tick", arg: w.id, title: `Today: ${w.name.toLowerCase()}`, text: `Worth ${w.pts} m.`, btn: 'Done' };
   if (hm >= '18:00' && d.steps == null && has('steps')) return { act: 'steps', title: 'How many steps today?', text: 'Check your phone or watch.', btn: 'Add steps' };
   if (hm >= s.times.log && !d.closed) return { act: 'close', arg: today, title: "Finish today's log", text: 'Check nothing is missing, then lock it in.', btn: 'Finish day' };
   const nx = sn && (d.ticks.snack || 0) < sn.target && s.times.snacks.find(t => t > hm);
-  return { title: 'You are up to date', text: nx ? `Next squat break is at ${nx}.` : d.closed ? 'Day locked in. See you tomorrow.' : 'Keep the steps ticking over.' };
+  return { title: 'You are up to date', text: nx ? `Next movement break is at ${nx}.` : d.closed ? 'Day locked in. See you tomorrow.' : 'Keep the steps ticking over.' };
 }
 
-export function badges(s, today) {
-  const st = streak(s, today), a = altitude(s), ds = Object.values(s.days), sum = id => ds.reduce((x, d) => x + (d.ticks[id] || 0), 0);
-  const tr = trend(s), lost = tr.length ? tr[0].t - Math.min(...tr.map(x => x.t)) : 0, closed = ds.filter(d => d.closed).length, steps = ds.reduce((x, d) => x + (d.steps || 0), 0), total = s.profile.startWeight - s.profile.goalWeight;
-  return [['First weigh-in', ds.filter(d => d.w).length, 1], ['7-day streak', st.best, 7], ['30-day streak', st.best, 30], ['100-day streak', st.best, 100], ['First kilo gone', lost, 1], ['5 kg gone', lost, 5], ['10 kg gone', lost, 10],
-    ['Halfway to goal', total > 0 ? lost / total * 100 : 0, 50, '%'], ['10 hard jogs', sum('jog'), 10], ['50 hard jogs', sum('jog'), 50], ['10 climbs', sum('climb'), 10], ['100 squat breaks', sum('snack'), 100], ['30 full food logs', closed, 30], ['Half a million steps', steps, 5e5], ['Perfect week', a.perfect, 1], ['10 perfect weeks', a.perfect, 10]]
-    .map(([name, v, of, u = '']) => ({ name, v: Math.min(v, of), of, u, got: v >= of }));
+
+// Options in a group, least recently done first, so the suggestion keeps changing.
+export function ranked(s, group, today) {
+  const last = new Map();
+  Object.keys(s.days).filter(k => k <= today).sort().forEach((k, i) => (s.days[k].moves || []).forEach((m, j) => last.set(m.id, i * 100 + j + 1)));
+  const all = OPTIONS.filter(o => o.g === group), on = all.filter(o => !s.skip.includes(o.id));
+  return (on.length ? on : all).map((o, i) => [o, last.get(o.id) || 0, i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+}
+let turn = {};
+export const swap = group => { turn[group] = (turn[group] || 0) + 1; };
+export const unswap = group => { turn[group] = 0; };
+export const suggest = (s, group, today) => { const r = ranked(s, group, today); return r[(turn[group] || 0) % r.length]; };
+// Which goal an exercise counts towards. Indoor cardio stands in for a jog if it has no goal of its own.
+export const goalFor = (s, group) => { const f = g => s.goals.find(x => !x.archived && x.type === 'tick' && x.how === g); return f(group) || (group === 'indoor' ? f('jog') : undefined); };
+
+export const kg = w => { const r = Math.round(w * 100) / 100; return Math.abs(r * 10 - Math.round(r * 10)) > 1e-6 ? r.toFixed(2) : r.toFixed(1); };
+export function weighNote(s, k) { // how a weigh-in compares with the one before
+  const a = weights(s).filter(x => x.k <= k), n = a.length; if (n < 2 || a[n - 1].k !== k) return '';
+  const d = Math.round((a[n - 1].w - a[n - 2].w) * 100) / 100; return d ? `${d < 0 ? 'down' : 'up'} ${kg(Math.abs(d))}` : 'same as last time';
+}
+
+export const repsOf = (s, o) => s.reps[o.id] || o.reps;
+export const amount = (s, o) => o.reps ? repsOf(s, o) + o.per : o.time;
+export const squatsIn = (s, id) => { const o = OPTIONS.find(x => x.id === id); return !o || !SQUATS[id] ? 0 : o.reps ? repsOf(s, o) : SQUATS[id]; };
+
+export function lifetime(s, today) {
+  const ds = Object.values(s.days), ticks = how => ds.reduce((a, d) => a + s.goals.filter(g => g.how === how).reduce((b, g) => b + (d.ticks[g.id] || 0), 0), 0);
+  const steps = ds.reduce((a, d) => a + (d.steps || 0), 0), tr = trend(s), extra = g => ds.reduce((a, d) => a + (d.moves || []).filter(m => !m.g && OPTIONS.find(o => o.id === m.id)?.g === g).length, 0);
+  // Breaks ticked before the app offered a choice were all 50 squats.
+  const old = ds.reduce((a, d) => a + Math.max(0, (d.ticks.snack || 0) - (d.moves || []).filter(m => m.g === 'snack').length), 0);
+  return { steps, km: steps * s.profile.height * 0.415 / 1e5, squats: old * 50 + ds.reduce((a, d) => a + (d.moves || []).reduce((b, m) => b + (m.sq || 0), 0), 0), jogs: ticks('jog') + extra('jog'), climbs: ticks('climb') + extra('climb'),
+    workouts: ['legs', 'full', 'abs', 'indoor'].reduce((a, g) => a + ticks(g) + extra(g), 0), breaks: ticks('snack') + extra('snack'), lost: tr.length ? Math.max(0, tr[0].t - Math.min(...tr.map(x => x.t))) : 0,
+    logs: ds.filter(d => d.closed).length, streak: streak(s, today).best, weeks: altitude(s).perfect };
+}
+export const milestones = (s, today) => { const l = lifetime(s, today); return LADDERS.map(([id, name, unit, steps]) => { const v = l[id], hit = steps.filter(x => v >= x); return { id, name, unit, v, hit: hit.length, last: hit.at(-1), next: steps[hit.length] }; }); };
+export const closest = ms => ms.filter(m => m.next && m.v / m.next >= 0.75).sort((a, b) => b.v / b.next - a.v / a.next);
+
+// Your chosen route first, then the others in order. Distance carries on from one to the next.
+export function journey(s, km) {
+  const rs = [ROUTES.find(r => r.id === s.route), ...ROUTES.filter(r => r.id !== s.route)]; let left = km, arrived = 0;
+  for (const [i, r] of rs.entries()) {
+    const end = r.stops.at(-1)[1], j = r.stops.findIndex(x => x[1] > left);
+    if (j > 0) return { route: r, km: left, end, prev: r.stops[j - 1], next: r.stops[j], togo: r.stops[j][1] - left, arrived: arrived + j - 1 };
+    if (i === rs.length - 1) return { route: r, km: end, end, prev: r.stops.at(-1), next: r.stops.at(-1), togo: 0, arrived: arrived + r.stops.length - 1 };
+    left -= end; arrived += r.stops.length - 1;
+  }
 }

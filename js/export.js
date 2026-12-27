@@ -78,6 +78,7 @@ export function report(s, today, days) {
   d.h('Where I am now');
   d.text(`Trend weight ${f1(a.current)} kg (${(a.current - p.startWeight).toFixed(1)} kg since the start). Last 28 days: ${a.rate == null ? 'not enough weigh-ins for a rate' : a.rate.toFixed(2) + ' kg a week'}. Streak ${st.n} days, best ${st.best}.`);
   d.text(`Last 28 days, using days that look complete (finished in the app, or at least 60% of target logged): average ${a.avg ? Math.round(a.avg) : '-'} kcal and ${a.prot ? Math.round(a.prot) : '-'} g protein. ${Math.round(a.cover * 100)}% of days look complete. Average steps ${a.steps ? Math.round(a.steps) : '-'}.${a.maint ? ` Maintenance estimated from my own data: ${a.maint} kcal.` : ''}`);
+  d.text("Lifetime totals: " + L.milestones(s, today).map(m => `${m.name.toLowerCase()} ${m.id === "lost" ? m.v.toFixed(1) : Math.floor(m.v)} ${m.unit}`).join(", ") + ".");
   if (a.findings.length) { d.text("The app's own checks flagged:", { gap: 1 }); a.findings.forEach(f => d.text(`- ${f.title}: ${f.why}`, { gap: 1, x: 55 })); }
   if (tr.length > 1) { d.h('Weight: dots are weigh-ins, line is trend'); d.chart(tr); }
   d.h('Week by week');
@@ -88,10 +89,12 @@ export function report(s, today, days) {
   }), [45, 105, 165, 215, 275, 325, 380]);
   d.text('Averages for kcal and protein use only days I marked as finished.', { size: 8 });
   d.h('Day by day');
-  d.table(['Date', 'Weight', 'Kcal', 'Protein', 'Log full?', 'Steps', 'Sleep h', 'Hunger/5', 'Activity'], ks.map(k => { const x = s.days[k]; let t = tick.filter(g => x.ticks[g.id]).map(g => `${g.name.slice(0, 18)}${x.ticks[g.id] > 1 ? ' x' + x.ticks[g.id] : ''}`).join(', '); if (t.length > 46) t = t.slice(0, 44) + '..';
-    return [L.fmtDay(k, { weekday: 'short' }) + ' ' + k, x.w, x.food.length ? L.kcalOf(x) : '-', x.food.length ? L.proteinOf(x) : '-', x.closed ? 'yes' : 'no', x.steps, x.sleep, x.hunger, t]; }), [45, 118, 155, 190, 228, 270, 310, 345, 390]);
+  d.table(['Date', 'Weight', 'Kcal', 'Protein', 'Log full?', 'Steps', 'Sleep h', 'Hunger/5', 'Activity'], ks.map(k => { const x = s.days[k]; let t = tick.filter(g => x.ticks[g.id]).map(g => g.per === "week" && (x.moves || []).some(m => m.g === g.id) ? x.moves.filter(m => m.g === g.id).map(m => m.n).join(", ") : `${g.name.slice(0, 18)}${x.ticks[g.id] > 1 ? ' x' + x.ticks[g.id] : ''}`).join(', '); if (t.length > 46) t = t.slice(0, 44) + '..';
+    return [L.fmtDay(k, { weekday: 'short' }) + ' ' + k, x.w ? L.kg(x.w) : "-", x.food.length ? L.kcalOf(x) : '-', x.food.length ? L.proteinOf(x) : '-', x.closed ? 'yes' : 'no', x.steps, x.sleep, x.hunger, t]; }), [45, 118, 155, 190, 228, 270, 310, 345, 390]);
   const cnt = new Map(); for (const k of ks) for (const f of s.days[k].food) { const c = cnt.get(f.n) || { n: 0, k: 0 }; c.n++; c.k += f.k * f.q; cnt.set(f.n, c); }
   if (cnt.size) { d.h('Foods I eat most, by total calories'); d.table(['Food', 'Times', 'Total kcal'], [...cnt].sort((x, y) => y[1].k - x[1].k).slice(0, 25).map(([n, c]) => [n.slice(0, 55), c.n, Math.round(c.k)]), [45, 330, 400]); }
+  const mv = new Map(); for (const k of ks) for (const m of s.days[k].moves || []) { const c = mv.get(m.n) || { n: 0 }; c.n++; c.k = k; mv.set(m.n, c); }
+  if (mv.size) { d.h("Exercise I did"); d.table(["What", "Times", "Last done"], [...mv].sort((x, y) => y[1].n - x[1].n).map(([n, c]) => [n.slice(0, 55), c.n, c.k]), [45, 330, 400]); }
   const waist = ks.filter(k => s.days[k].waist); if (waist.length) { d.h('Waist, cm'); d.text(waist.map(k => `${k}: ${s.days[k].waist}`).join('   ')); }
   const notes = ks.filter(k => s.days[k].note); if (notes.length) { d.h('My notes'); notes.forEach(k => d.text(`${k}: ${s.days[k].note.replace(/\s+/g, ' ')}`, { gap: 1 })); }
   const fk = ks.filter(k => s.days[k].food.length).slice(-28);

@@ -1,5 +1,6 @@
 import * as L from './logic.js';
-import { FOODS, CATS, MEALS, WORKOUTS, GUIDES, GOAL_IDEAS, DEFAULT_GOALS, PEAKS } from './data.js';
+import { FOODS, CATS, MEALS, GUIDES, GOAL_IDEAS, DEFAULT_GOALS, PEAKS, ROUTES } from './data.js';
+import { GROUPS, OPTIONS, option, makeWorkout } from './moves.js';
 import { weightChart, kcalChart, heatmap, bindCharts, ridge } from './charts.js';
 import { report, send, calendar } from './export.js';
 
@@ -11,7 +12,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const TABS = ['today', 'food', 'progress', 'guide', 'plan'];
 
 let s, today = L.key(new Date()), sel = today, tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'today';
-let ui = { range: 90, slot: null, q: '', table: false, cat: 'All' }, setup = null;
+let ui = { range: 90, slot: null, q: '', table: false, cat: 'All', guide: 'move', mk: { focus: 'full', mins: 20, quiet: false }, made: null }, setup = null;
 
 function load() {
   let raw = null;
@@ -24,16 +25,22 @@ function save() {
 }
 // All changes go through here: save, celebrate, offer undo.
 function commit(fn, msg, k = sel) {
-  const before = JSON.stringify(s), a = s.profile ? L.altitude(s).m : 0;
+  const before = JSON.stringify(s), a = L.altitude(s).m, was = marks();
   fn();
   if (s.days[k] && (!s.days[k].t || k === today)) s.days[k].t = { k: s.profile.kcal, p: s.profile.protein, s: s.profile.steps };
   save(); render();
   const b = L.altitude(s).m, pa = L.expedition(a), pb = L.expedition(b), up = b - a;
   if (msg !== null) toast(`${msg || 'Saved'}${up > 0 ? `. +${up} m` : ''}`, () => { s = L.normalise(JSON.parse(before)); save(); render(); });
   if (up > 0) navigator.vibrate?.(15);
-  if (pb.summited > pa.summited) summit(pa.name, pa.height, pb);
+  const wins = [], now = marks();
+  if (pb.summited > pa.summited) wins.push(['You reached the top of', pa.name, `${n0(pa.height)} m`, `Next up is ${pb.name}, ${n0(pb.height)} m.`]);
+  if (now.j.route.id === was.j.route.id ? now.j.arrived > was.j.arrived : now.j.arrived > was.j.arrived && s.route === was.route) { const done = now.j.route.id !== was.j.route.id; wins.push(['You have walked all the way to', done ? was.j.route.stops.at(-1)[0] : now.j.prev[0], `${n0(done ? was.j.end : now.j.prev[1])} km`, `Next stop is ${now.j.next[0]}, ${n0(Math.ceil(now.j.togo))} km away.`]); }
+  now.ms.forEach((m, i) => { if (m.hit > was.ms[i].hit) wins.push(['New milestone', `${num(m.last)} ${m.unit}`, m.name, m.next ? `Next one is ${num(m.next)}.` : 'That is the top of the ladder.']); });
+  if (wins.length && msg !== null) celebrate(wins);
 }
-const day = (k = sel) => (s.days[k] ??= { food: [], ticks: {} });
+const num = v => v % 1 ? v.toFixed(1) : n0(v);
+const marks = () => { const ms = L.milestones(s, today); return { ms, route: s.route, j: L.journey(s, ms[0].v) }; };
+const day = (k = sel) => (s.days[k] ??= { food: [], ticks: {}, moves: [] });
 let tt;
 function toast(msg, undo) {
   toastEl.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button>Undo</button>' : ''}`; toastEl.hidden = false;
@@ -44,9 +51,17 @@ function open(html) { sheet.innerHTML = `<div class="sheet-in"><button class="x"
 const shut = () => sheet.open && sheet.close();
 sheet.addEventListener('click', e => { if (e.target === sheet) shut(); });
 
-function summit(name, h, next) {
-  open(`<div class="summit"><div class="bits" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 8) * .12}s;--r:${i * 47}deg"></i>`).join('')}</div><p>You reached the top of</p><h2>${esc(name)}</h2><p class="big">${n0(h)} m</p><p>Next up is ${esc(next.name)}, ${n0(next.height)} m.</p><button class="btn" data-a="shut">Keep climbing</button></div>`);
+function celebrate(wins) {
+  const [a, b, c, d] = wins[0];
+  open(`<div class="summit"><div class="bits" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 8) * .12}s;--r:${i * 47}deg"></i>`).join('')}</div><p>${a}</p><h2>${esc(b)}</h2><p class="big">${esc(c)}</p><p>${esc(d)}</p>${wins.slice(1).map(w => `<p><b>Also: ${esc(w[1])}</b><br>${esc(w[2])}</p>`).join('')}<button class="btn" data-a="shut">Keep going</button></div>`);
 }
+function walkCard() {
+  const { ms, j } = marks(), near = L.closest(ms.filter(m => m.id !== 'km'))[0];
+  return `<section class="walk"><button class="plain" data-a="journey"><h2>Walking to ${esc(j.route.stops.at(-1)[0])}</h2><p><b class="num">${n0(j.km)}</b> of ${n0(j.end)} km. ${n0(Math.ceil(j.togo))} km to ${esc(j.next[0])}.</p>${roadLine(j)}</button>
+  ${near ? `<p class="near">So close: <b>${num(near.id === 'lost' ? Math.ceil((near.next - near.v) * 10) / 10 : Math.ceil(near.next - near.v))} more</b> to reach ${num(near.next)} ${near.unit}.</p>` : ''}</section>`;
+}
+const roadLine = j => `<div class="road" aria-hidden="true"><i style="width:${j.km / j.end * 100}%"></i>${j.route.stops.map(([, k]) => `<b class="${k <= j.km ? 'on' : ''}" style="left:${k / j.end * 100}%"></b>`).join('')}<em style="left:${j.km / j.end * 100}%"></em></div>`;
+const ladder = ms => `<ul class="ladder">${ms.map(m => `<li><div><b>${m.name}</b><span>${m.id === 'lost' ? m.v.toFixed(1) : n0(Math.floor(m.v))}${m.next ? ` of ${num(m.next)}` : ''} ${m.unit}</span></div><div class="meter thin"><i style="width:${m.next ? Math.min(100, m.v / m.next * 100) : 100}%"></i></div><small>${m.hit ? `${m.hit} milestone${m.hit > 1 ? 's' : ''} reached, last was ${num(m.last)}` : 'First one coming up'}</small></li>`).join('')}</ul>`;
 
 /* ---------- Today ---------- */
 const dateBar = () => `<div class="datebar"><button data-a="day" data-v="-1" aria-label="Previous day">&#8249;</button><button class="d" data-a="day" data-v="0">${sel === today ? 'Today' : sel === L.addDays(today, -1) ? 'Yesterday' : L.fmtDay(sel)}</button><button data-a="day" data-v="1" aria-label="Next day" ${sel >= today ? 'disabled' : ''}>&#8250;</button></div>`;
@@ -58,22 +73,23 @@ function calorieBlock() {
 }
 function goalRow(g) {
   const n = L.countFor(s, g, sel), done = n >= g.target, d = L.dayOf(s, sel), t = L.targetsOf(s, d), mine = g.type === 'tick' && d.ticks[g.id];
-  const sub = { weigh: d.w ? `${d.w} kg${d.wt ? ' at ' + d.wt : ''}` : 'Not yet', steps: `${n0(d.steps || 0)} of ${n0(t.s)}`, log: d.closed ? 'Day finished' : `${d.food.length} item${d.food.length === 1 ? '' : 's'} so far`, zone: `${L.zoneOf(s, d).map(n0).join(' to ')}${d.closed ? '' : ', counts once you finish the day'}`, protein: `${L.proteinOf(d)} of ${t.p} g` }[g.type]
-    ?? (g.per === 'week' ? `${Math.min(n, 99)} of ${g.target} this week${g.days.length && !done ? ', ' + g.days.map(x => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x]).join(' ') : ''}` : g.target > 1 ? `${n} of ${g.target}` : done ? 'Done' : 'Not yet');
+  const sub = { weigh: d.w ? `${L.kg(d.w)} kg${L.weighNote(s, sel) ? ', ' + L.weighNote(s, sel) : ''}` : 'Not yet', steps: `${n0(d.steps || 0)} of ${n0(t.s)}`, log: d.closed ? 'Day finished' : `${d.food.length} item${d.food.length === 1 ? '' : 's'} so far`, zone: `${L.zoneOf(s, d).map(n0).join(' to ')}${d.closed ? '' : ', counts once you finish the day'}`, protein: `${L.proteinOf(d)} of ${t.p} g` }[g.type]
+    ?? (g.per === 'week' ? `${Math.min(n, 99)} of ${g.target} this week${g.days.length && !done ? ', ' + g.days.map(x => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x]).join(' ') : ''}` : g.target > 1 ? `${n} of ${g.target}${(d.moves || []).some(m => m.g === g.id) ? ': ' + esc(d.moves.filter(m => m.g === g.id).map(m => m.n).join(', ')) : ''}` : done ? 'Done' : 'Not yet');
   const act = { weigh: 'weigh', steps: 'steps', log: 'close', zone: 'close', protein: 'food' }[g.type] || 'tick';
   return `<li class="${done ? 'done' : ''}"><button class="tick" data-a="${act}" data-v="${act === 'tick' ? esc(g.id) : act === 'close' ? sel : ''}" aria-label="${esc(g.name)}: ${done ? 'done' : 'mark'}">${done ? '&#10003;' : g.type === 'tick' ? '+' : ''}</button>
   <div class="g"><b>${esc(g.name)}</b><span>${sub}</span>${g.target > 1 ? `<span class="pips" aria-hidden="true">${Array.from({ length: g.target }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>` : ''}</div>
-  ${mine ? `<button class="link" data-a="untick" data-v="${esc(g.id)}" aria-label="Remove one ${esc(g.name)}">&minus;1</button>` : ''}${g.how && WORKOUTS[g.how] ? `<button class="link" data-a="how" data-v="${esc(g.how)}">How</button>` : ''}<span class="pts">${g.pts * g.target} m</span></li>`;
+  ${mine ? `<button class="link" data-a="untick" data-v="${esc(g.id)}" aria-label="Remove one ${esc(g.name)}">&minus;1</button>` : ''}<span class="pts">${g.pts * g.target} m</span></li>`;
 }
 function todayView() {
   const alt = L.altitude(s), ex = L.expedition(alt.m), st = L.streak(s, today), nx = L.nextUp(s, today, new Date()), h = new Date().getHours();
   const active = s.goals.filter(g => L.activeOn(g, sel)), slot = L.slotFor(h), name = s.profile.name;
   const backup = !DEMO && Object.keys(s.days).length > 10 && (!s.lastBackup || L.diffDays(s.lastBackup, today) > 14);
-  return `<section class="hero"><p class="hi">${h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'}${name ? ', ' + esc(name) : ''}</p><h1>${esc(ex.name)}</h1>
-    <p class="alt"><b class="num">${n0(ex.at)}</b> of ${n0(ex.height)} m</p>
+  return `<section class="hero"><p class="hi">${h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'}${name ? ', ' + esc(name) : ''}. You are climbing</p><h1>${esc(ex.name)}</h1>
+    <p class="alt"><b class="num">${n0(ex.at)}</b> of ${n0(ex.height)} m<br><button class="link" data-a="game">How does this work?</button></p>
     <p class="streak"><b>${st.n}</b> day streak${st.rest ? `<br>${st.rest} rest day${st.rest > 1 ? 's' : ''} saved` : ''}</p>${ridge(ex.index, ex.at / ex.height)}</section>
-  <section class="next"><div><h2>${esc(nx.title)}</h2><p>${esc(nx.text)}</p></div><div class="acts">${nx.btn ? `<button class="btn" data-a="${nx.act}" data-v="${esc(nx.arg || '')}" data-today="1">${esc(nx.btn)}</button>` : ''}${nx.how ? `<button class="btn ghost" data-a="how" data-v="${esc(nx.how)}">How</button>` : ''}</div></section>
+  <section class="next"><div><h2>${esc(nx.title)}</h2><p>${esc(nx.text)}</p></div><div class="acts">${nx.btn ? `<button class="btn" data-a="${nx.act}" data-v="${esc(nx.arg || '')}" data-today="1">${esc(nx.btn)}</button>` : ''}${nx.reps ? `<button class="btn ghost" data-a="reps" data-v="${nx.reps}:-5" aria-label="5 fewer">&minus;5</button><button class="btn ghost" data-a="reps" data-v="${nx.reps}:5" aria-label="5 more">+5</button>` : ''}${nx.swap ? `<button class="btn ghost" data-a="swap" data-v="${esc(nx.swap)}">Something else</button><button class="btn ghost" data-a="pick" data-v="${esc(nx.swap)}">See all</button>` : ''}</div></section>
   ${backup ? `<section class="note"><p>Your data lives only on this phone. Save a backup so you cannot lose it.</p><button class="btn ghost" data-a="backup">Back up</button></section>` : ''}
+  ${walkCard()}
   ${dateBar()}
   <section>${calorieBlock()}<div class="quick">${L.usuals(s, slot, 4).map(foodBtn).join('')}</div><div class="acts"><button class="btn ghost" data-a="food">All my foods</button><button class="btn ghost" data-a="quickcal">Just calories</button></div></section>
   <section><h2>${sel === today ? "Today's" : 'Daily'} goals</h2><ul class="goals">${active.filter(g => g.per === 'day').map(goalRow).join('')}</ul></section>
@@ -104,32 +120,47 @@ function foodView() {
 /* ---------- Progress ---------- */
 function progressView() {
   const p = s.profile, a = L.analyse(s, today), all = L.trend(s), tr = all.filter(x => !ui.range || x.k > L.addDays(today, -ui.range)), lost = p.startWeight - a.current, total = p.startWeight - p.goalWeight;
-  const rows = Array.from({ length: 14 }, (_, i) => L.addDays(today, i - 13)).map(k => ({ k, v: L.kcalOf(L.dayOf(s, k)) })), bs = L.badges(s, today), alt = L.altitude(s), ex = L.expedition(alt.m);
+  const rows = Array.from({ length: 14 }, (_, i) => L.addDays(today, i - 13)).map(k => ({ k, v: L.kcalOf(L.dayOf(s, k)) })), alt = L.altitude(s), ex = L.expedition(alt.m), last = all.at(-1);
   return `<h1>Progress</h1>
   <section><div class="stats"><div><span>Trend weight</span><b class="num">${a.current.toFixed(1)}</b><small>kg</small></div><div><span>${lost >= 0 ? 'Lost' : 'Gained'}</span><b class="num">${Math.abs(lost).toFixed(1)}</b><small>of ${Math.max(0, total).toFixed(1)} kg</small></div><div><span>Pace</span><b class="num">${a.rate == null ? '&ndash;' : (a.rate > 0 ? '+' : '') + a.rate.toFixed(2)}</b><small>kg a week</small></div></div>
-  ${a.eta ? `<p>At this pace you reach ${p.goalWeight} kg around <b>${L.fmtDay(a.eta, { month: 'long', year: 'numeric' })}</b>.</p>` : ''}</section>
+  ${last ? `<p>Last weigh-in <b>${L.kg(last.w)} kg</b>${L.weighNote(s, last.k) ? ', ' + L.weighNote(s, last.k) : ''}. Lowest so far <b>${L.kg(Math.min(...all.map(x => x.w)))} kg</b>.</p>` : ''}\n  ${a.eta ? `<p>At this pace you reach ${p.goalWeight} kg around <b>${L.fmtDay(a.eta, { month: 'long', year: 'numeric' })}</b>.</p>` : ''}</section>
   <section><div class="head"><h2>Weight</h2><div class="seg small">${[[30, '30 d'], [90, '90 d'], [0, 'All']].map(([v, l]) => `<button data-a="range" data-v="${v}" aria-pressed="${ui.range === v}">${l}</button>`).join('')}</div></div>${weightChart(tr, p.goalWeight)}
   <div class="acts"><button class="btn ghost" data-a="weigh">Weigh in</button><button class="btn ghost" data-a="table">${ui.table ? 'Hide' : 'Show'} numbers</button></div>
-  ${ui.table ? `<table><thead><tr><th>Date</th><th>Weight</th><th>Trend</th><th>Calories</th></tr></thead><tbody>${tr.slice().reverse().map(x => `<tr><td>${L.fmtDay(x.k)}</td><td>${x.w}</td><td>${x.t.toFixed(1)}</td><td>${n0(L.kcalOf(s.days[x.k])) || '-'}</td></tr>`).join('')}</tbody></table>` : ''}</section>
+  ${ui.table ? `<table><thead><tr><th>Date</th><th>Weight</th><th>Trend</th><th>Calories</th></tr></thead><tbody>${tr.slice().reverse().map(x => `<tr><td>${L.fmtDay(x.k)}</td><td>${L.kg(x.w)}</td><td>${x.t.toFixed(2)}</td><td>${n0(L.kcalOf(s.days[x.k])) || '-'}</td></tr>`).join('')}</tbody></table>` : ''}</section>
   <section class="coach ${a.status}"><h2>${esc(a.title)}</h2><p>${esc(a.text)}</p>${a.findings.length ? `<ol>${a.findings.map(f => `<li><b>${esc(f.title)}</b><p>${esc(f.why)}</p><p class="do">${esc(f.act)}</p></li>`).join('')}</ol>` : ''}
   ${a.maint ? `<p class="muted">Your own data suggests you maintain at about ${n0(a.maint)} calories.</p>` : ''}${a.suggest ? `<button class="btn" data-a="target" data-v="${a.suggest}">Set target to ${n0(a.suggest)}</button>` : ''}</section>
   <section class="ai"><h2>Ask Gemini</h2><p>Makes a PDF with your weight, food, activity and notes, plus instructions telling the AI how to coach you.</p><div class="acts"><button class="btn" data-a="pdf" data-v="90">PDF, last 90 days</button><button class="btn ghost" data-a="pdf" data-v="36500">Everything</button></div></section>
   <section><h2>Calories, last 14 days</h2>${kcalChart(rows, p.kcal)}</section>
   <section><h2>Showing up</h2><p class="muted">Stronger colour means more daily goals done.</p>${heatmap(s, today)}</section>
-  <section><h2>Expedition</h2><p>${n0(alt.m)} m climbed in total, ${alt.perfect} perfect week${alt.perfect === 1 ? '' : 's'}.</p><ol class="peaks">${PEAKS.map(([n, h], i) => `<li class="${i < ex.index || ex.laps ? 'got' : i === ex.index ? 'now' : ''}"><span>${esc(n)}</span><span>${n0(h)} m</span></li>`).join('')}</ol></section>
-  <section><h2>Badges</h2><ul class="badges">${bs.map(b => `<li class="${b.got ? 'got' : ''}"><b>${b.name}</b><span>${b.got ? 'Earned' : `${n0(Math.floor(b.v))}${b.u} of ${n0(b.of)}${b.u}`}</span></li>`).join('')}</ul></section>`;
+  <section><h2>Everything so far</h2><p class="muted">Your lifetime totals. These only go up.</p>${ladder(L.milestones(s, today))}</section>
+  ${walkCard()}
+  <section><h2>Expedition</h2><p>${n0(alt.m)} m climbed in total, ${alt.perfect} perfect week${alt.perfect === 1 ? '' : 's'}.</p><ol class="peaks">${PEAKS.map(([n, h, what], i) => `<li class="${i < ex.index || ex.laps ? 'got' : i === ex.index ? 'now' : ''}"><span>${esc(n)}<small>${esc(what)}</small></span><span>${n0(h)} m</span></li>`).join('')}</ol></section>
+`;
 }
 
 /* ---------- Guide ---------- */
 function guideView() {
-  const a = L.analyse(s, today), kg = a.current, f = a.findings[0], pick = a.status === 'stall' || a.status === 'gain' ? 'stall' : a.status === 'early' ? 'first' : 'eat';
-  const order = [...GUIDES].sort((x, y) => (y.id === pick) - (x.id === pick));
-  return `<h1>Guide</h1><section class="next"><div><h2>Your next move</h2><p>${f ? `<b>${esc(f.title)}.</b> ${esc(f.act)}` : a.status === 'early' ? 'Weigh in and log your food every day for two weeks. Nothing else needs to be perfect yet.' : 'Keep doing what you are doing. Consistency is the whole trick.'}</p></div></section>
-  <section><h2>What burns the most</h2><p class="muted">Rough extra calories for someone your weight.</p><table><tbody>${L.burnTable(kg).map(([n, c, w]) => `<tr><td><b>${n}</b><small>${w}</small></td><td class="r">${c}</td></tr>`).join('')}</tbody></table><p class="muted">Do not eat these back. Your calorie target already allows for your activity level.</p></section>
-  ${order.map((g, i) => `<details ${i ? '' : 'open'}><summary>${g.title}</summary><div>${g.body}</div></details>`).join('')}
-  <h2>Workouts</h2>${Object.values(WORKOUTS).map(w => `<details><summary>${w.title}</summary><div>${workout(w)}</div></details>`).join('')}`;
+  return `<h1>Guide</h1><div class="seg top" role="group" aria-label="Guide section">${[['move', 'Exercise'], ['tips', 'Food and tips']].map(([v, l]) => `<button data-a="gtab" data-v="${v}" aria-pressed="${ui.guide === v}">${l}</button>`).join('')}</div>${ui.guide === 'move' ? moveGuide() : tipsGuide()}`;
 }
-const workout = w => `<p class="muted">${w.time}</p><p>${w.intro}</p><ol class="moves">${w.moves.map(([a, b, c]) => `<li><b>${a}</b><span>${b}</span>${c ? `<p>${c}</p>` : ''}</li>`).join('')}</ol>`;
+function tipsGuide() {
+  const a = L.analyse(s, today), f = a.findings[0], pick = a.status === 'stall' || a.status === 'gain' ? 'stall' : a.status === 'early' ? 'first' : 'eat';
+  const order = [...GUIDES].sort((x, y) => (y.id === pick) - (x.id === pick));
+  return `<section class="next"><div><h2>Your next move</h2><p>${f ? `<b>${esc(f.title)}.</b> ${esc(f.act)}` : a.status === 'early' ? 'Weigh in and log your food every day for two weeks. Nothing else needs to be perfect yet.' : 'Keep doing what you are doing. Consistency is the whole trick.'}</p></div></section>
+  ${order.map((g, i) => `<details ${i ? '' : 'open'}><summary>${g.title}</summary><div>${g.body}</div></details>`).join('')}`;
+}
+function moveGuide() {
+  const m = ui.mk, w = ui.made, seg = (k, list) => `<div class="seg" role="group">${list.map(([v, l]) => `<button data-a="mk" data-v="${k}:${v}" aria-pressed="${String(m[k]) === String(v)}">${l}</button>`).join('')}</div>`;
+  return `<section class="next maker"><h2>Make me a workout</h2>${seg('focus', [['full', 'Full'], ['legs', 'Legs'], ['upper', 'Upper'], ['cardio', 'Cardio']])}${seg('mins', [[10, '10 min'], [20, '20 min'], [30, '30 min']])}${seg('quiet', [[false, 'Any moves'], [true, 'Quiet, no jumping']])}
+  ${w ? `<div class="made"><h3>${esc(w.title)}</h3>${workout(w)}<div class="acts"><button class="btn" data-a="didmade">I did this</button><button class="btn ghost" data-a="make">Shuffle</button></div></div>` : '<button class="btn wide" data-a="make">Make it</button>'}</section>
+  ${Object.entries(GROUPS).map(([id, g]) => { const n = OPTIONS.filter(o => o.g === id).length; return `<details><summary>${g.title} <small class="inl">${n}</small></summary><div><p class="muted">${g.intro}</p>${optionList(id)}</div></details>`; }).join('')}
+  <section><h2>What burns the most</h2><p class="muted">Rough extra calories for someone your weight.</p><table><tbody>${L.burnTable(L.currentWeight(s)).map(([n, c, t]) => `<tr><td><b>${n}</b><small>${t}</small></td><td class="r">${c}</td></tr>`).join('')}</tbody></table><p class="muted">Do not eat these back. Your calorie target already allows for your activity level.</p></section>`;
+}
+const workout = w => `<p class="muted">${w.time}</p><p>${w.intro}</p>${w.moves.length ? `<ol class="moves">${w.moves.map(([a, b, c]) => `<li><b>${a}</b><span>${b}</span>${c ? `<p>${c}</p>` : ''}</li>`).join('')}</ol>` : ''}`;
+// Suggested first; ones you hid go last and can be brought back.
+function optionList(group) {
+  const on = L.ranked(s, group, today), off = OPTIONS.filter(o => o.g === group && s.skip.includes(o.id) && !on.includes(o));
+  return `<ul class="opts">${[...on, ...off].map((o, i) => `<li><details class="opt"><summary><b>${o.title}</b><small>${L.amount(s, o)}${i === 0 ? ', try this next' : off.includes(o) ? ', hidden from suggestions' : ''}</small></summary><div>${workout({ ...o, time: L.amount(s, o) })}<button class="link" data-a="skip" data-v="${o.id}">${s.skip.includes(o.id) ? 'Suggest this again' : 'Do not suggest this'}</button></div></details><button class="btn ghost" data-a="did" data-v="${o.id}" aria-label="I did ${o.title}">Did it</button></li>`).join('')}</ul>`;
+}
 
 /* ---------- Plan ---------- */
 function planView() {
@@ -138,7 +169,7 @@ function planView() {
   <section><h2>My targets</h2><div class="stats"><div><span>Calories</span><b class="num">${n0(p.kcal)}</b></div><div><span>Protein</span><b class="num">${p.protein}</b><small>g</small></div><div><span>Steps</span><b class="num">${n0(p.steps)}</b></div></div>
   ${Math.abs(t.kcal - p.kcal) >= 50 ? `<p class="muted">At your current weight the formula suggests ${n0(t.kcal)} calories.</p>` : ''}<button class="btn ghost" data-a="profile">Edit targets and details</button></section>
   <section><h2>My goals</h2><ul class="list">${gs.map(row).join('')}</ul><button class="btn ghost" data-a="editgoal">New goal</button><h3>Ideas</h3><div class="chips">${[...DEFAULT_GOALS, ...GOAL_IDEAS].filter(g => !names.has(g.name) && !gs.some(x => x.id === g.id)).map(g => `<button data-a="idea" data-v="${esc(g.name)}">+ ${esc(g.name)}</button>`).join('')}</div></section>
-  <section><h2>Reminders</h2><p>Set your times, then add them to your phone's calendar. The calendar does the alerting, so it works even when this app is closed.</p><form data-f="times"><div class="two"><label>Weigh in<input type="time" name="weigh" value="${s.times.weigh}" required></label><label>Finish log<input type="time" name="log" value="${s.times.log}" required></label></div><label>Squat breaks, 24-hour times<input name="snacks" value="${esc(s.times.snacks.join(', '))}" inputmode="text" autocomplete="off"></label><button class="btn ghost wide">Save times and get calendar file</button></form></section>
+  <section><h2>Reminders</h2><p>Set your times, then add them to your phone's calendar. The calendar does the alerting, so it works even when this app is closed.</p><form data-f="times"><div class="two"><label>Weigh in<input type="time" name="weigh" value="${s.times.weigh}" required></label><label>Finish log<input type="time" name="log" value="${s.times.log}" required></label></div><label>Movement breaks, 24-hour times<input name="snacks" value="${esc(s.times.snacks.join(', '))}" inputmode="text" autocomplete="off"></label><button class="btn ghost wide">Save times and get calendar file</button></form></section>
   <section><h2>My data</h2><p>Everything stays on this phone. ${s.lastBackup ? 'Last backup ' + L.fmtDay(s.lastBackup) + '.' : 'You have not made a backup yet.'}</p><div class="acts"><button class="btn ghost" data-a="backup">Back up</button><button class="btn ghost" data-a="restore">Restore</button><button class="btn ghost" data-a="pdf" data-v="90">PDF for Gemini</button></div><input type="file" id="file" accept=".json,application/json" hidden></section>`;
 }
 
@@ -152,14 +183,14 @@ function setupView() {
     <h3>Something missing?</h3><form data-f="setupfood" class="inline"><input name="n" placeholder="Food" required maxlength="80" aria-label="Food name"><input name="k" type="number" min="0" max="5000" placeholder="Calories" required aria-label="Calories"><button class="btn ghost">Add</button></form><div class="chips">${st.custom.map(f => `<button aria-pressed="true" data-a="dropcustom" data-v="${f.id}">${esc(f.n)} <small>${f.k}</small></button>`).join('')}</div>
     <div class="stick"><button class="btn ghost" data-a="step" data-v="1">Back</button><button class="btn" data-a="step" data-v="3">Next: my exercise (${st.foods.size + st.custom.length})</button></div></div>`;
   return `<div class="setup">${bar}<h1>What counts as a win?</h1><p>Tap to switch goals on or off. You can add your own later in Plan.</p>${[['day', 'Every day'], ['week', 'Every week']].map(([p, l]) => `<h3>${l}</h3><div class="chips">${st.goals.filter(g => g.per === p).map(g => `<button data-a="pickgoal" data-v="${esc(g.id)}" aria-pressed="${g.on}">${esc(g.name)}${g.target > 1 ? ` &times;${g.target}` : ''}</button>`).join('')}</div>`).join('')}
-    <p class="muted">Been inactive for a while, or have a health condition? Check with a doctor before the hard jogs, and start with 20 squats, not 50.</p><div class="stick"><button class="btn ghost" data-a="step" data-v="2">Back</button><button class="btn" data-a="finish">Start climbing</button></div></div>`;
+    <p class="muted">Been inactive for a while, or have a health condition? Check with a doctor before the hard jogs, and start with half the reps.</p><div class="stick"><button class="btn ghost" data-a="step" data-v="2">Back</button><button class="btn" data-a="finish">Start climbing</button></div></div>`;
 }
 function profileFields(v, first) {
   const o = (list, cur) => list.map(([a, b]) => `<option value="${a}" ${String(cur) === String(a) ? 'selected' : ''}>${b}</option>`).join('');
   return `<label>Name<input name="name" value="${esc(v.name)}" maxlength="30" autocomplete="given-name"></label>
   <div class="two"><label>Sex, for the calorie formula<select name="sex" required>${first ? '<option value="">Choose</option>' : ''}${o([['m', 'Male'], ['f', 'Female'], ['x', 'Prefer not to say']], v.sex)}</select></label><label>Year of birth<input name="birthYear" type="number" min="1920" max="${new Date().getFullYear() - 18}" value="${esc(v.birthYear)}" required></label>
-  <label>Height, cm<input name="height" type="number" min="120" max="230" step="0.5" value="${esc(v.height)}" required></label>${first ? `<label>Weight today, kg<input name="startWeight" type="number" min="35" max="350" step="0.1" value="${esc(v.startWeight)}" required></label>` : ''}
-  <label>Goal weight, kg<input name="goalWeight" type="number" min="35" max="350" step="0.1" value="${esc(v.goalWeight)}" required></label><label>Pace<select name="pace">${o([[0.25, '0.25 kg a week, gentle'], [0.5, '0.5 kg a week, steady'], [0.75, '0.75 kg a week, hard'], [0, 'Hold my weight']], v.pace ?? 0.5)}</select></label></div>
+  <label>Height, cm<input name="height" type="number" min="120" max="230" step="0.5" value="${esc(v.height)}" required></label>${first ? `<label>Weight today, kg, like 97.3<input name="startWeight" type="number" inputmode="decimal" min="35" max="350" step="any" value="${esc(v.startWeight)}" required></label>` : ''}
+  <label>Goal weight, kg<input name="goalWeight" type="number" inputmode="decimal" min="35" max="350" step="0.1" value="${esc(v.goalWeight)}" required></label><label>Pace<select name="pace">${o([[0.25, '0.25 kg a week, gentle'], [0.5, '0.5 kg a week, steady'], [0.75, '0.75 kg a week, hard'], [0, 'Hold my weight']], v.pace ?? 0.5)}</select></label></div>
   <label>A normal week, including exercise<select name="activity">${o([['low', 'Mostly sitting'], ['light', 'Desk job, some walking or 1 to 3 workouts'], ['mid', '10,000 steps most days and 3 to 5 workouts'], ['high', 'Physical job and regular training']], v.activity || 'light')}</select></label>`;
 }
 
@@ -182,19 +213,36 @@ function foodForm(f, title) {
 }
 const eat = (f, q = 1) => day().food.push({ e: uid(), id: f.id || '', n: f.n, k: f.k, p: f.p, q, m: slotNow() });
 
+function record(group, id, name) {
+  const g = L.goalFor(s, group);
+  commit(() => { const d = day(); if (g) d.ticks[g.id] = (d.ticks[g.id] || 0) + 1; (d.moves ??= []).push({ g: g?.id || '', id, n: name, sq: L.squatsIn(s, id) || undefined }); }, g ? name : `${name} logged. Add a goal for it in Plan to earn metres`);
+}
 const A = {
   shut, tab: v => go(v), food: () => go('food'),
   day: v => { sel = v === '0' ? today : L.addDays(sel, +v); if (sel > today) sel = today; render(); },
   slot: v => { ui.slot = v; render(); }, range: v => { ui.range = +v; render(); }, table: () => { ui.table = !ui.table; render(); },
   cat: v => { ui.cat = v; const y = scrollY; render(); scrollTo(0, y); },
-  tick: v => { const g = s.goals.find(x => x.id === v); if (!g) return; if (g.per === 'day' && L.dayCount(s, g, sel) >= g.target) return toast('Already done. Use -1 to take one off.'); commit(() => { const d = day(); d.ticks[v] = (d.ticks[v] || 0) + 1; }, g.name); },
-  untick: v => commit(() => { const d = day(); if (--d.ticks[v] <= 0) delete d.ticks[v]; }, 'Removed one'),
-  how: v => WORKOUTS[v] && open(`<h2>${WORKOUTS[v].title}</h2>${workout(WORKOUTS[v])}`),
+  tick: v => { const g = s.goals.find(x => x.id === v); if (!g) return; if (GROUPS[g.how]) return A.pick(g.how, null, g); if (g.per === 'day' && L.dayCount(s, g, sel) >= g.target) return toast('Already done. Use -1 to take one off.'); commit(() => { const d = day(); d.ticks[v] = (d.ticks[v] || 0) + 1; }, g.name); },
+  untick: v => commit(() => { const d = day(); if (--d.ticks[v] <= 0) delete d.ticks[v]; const i = (d.moves || []).findLastIndex(m => m.g === v); if (i >= 0) d.moves.splice(i, 1); }, 'Removed one'),
+  pick: (v, _el, g) => { const G = GROUPS[v]; g ||= L.goalFor(s, v); open(`<h2>${G.title}</h2><p>${G.intro}</p>${optionList(v)}${v === 'jog' && L.goalFor(s, 'indoor')?.how === 'jog' ? `<h3>Indoors instead</h3>${optionList('indoor')}` : ''}${g ? `<button class="link" data-a="justtick" data-v="${esc(g.id)}">I did something else, just tick it</button>` : ''}`); },
+  justtick: v => { shut(); commit(() => { const d = day(); d.ticks[v] = (d.ticks[v] || 0) + 1; (d.moves ??= []).push({ g: v, id: 'other', n: 'Something else' }); }, 'Ticked'); },
+  swap: v => { L.swap(v); keep(); },
+  did: v => { const o = option(v); shut(); L.unswap(o.g); record(o.g, o.id, o.title); },
+  didmade: () => { const w = ui.made; ui.made = null; record(w.g, '', w.title); },
+  skip: v => { const back = s.skip.includes(v), o = option(v); commit(() => { s.skip = back ? s.skip.filter(x => x !== v) : [...s.skip, v]; }, back ? `${o.title} is back` : `${o.title} will not be suggested`); if (sheet.open) A.pick(o.g); },
+  gtab: v => { ui.guide = v; render(); }, mk: v => { const [k, x] = v.split(':'); ui.mk[k] = k === 'mins' ? +x : k === 'quiet' ? x === 'true' : x; if (ui.made) ui.made = makeWorkout(ui.mk); keep(); },
+  make: () => { ui.made = makeWorkout(ui.mk); keep(); },
+  reps: v => { const [id, n] = v.split(':'), o = option(id); s.reps[id] = Math.max(5, Math.min(1000, L.repsOf(s, o) + +n)); save(); keep(); },
+  route: v => { s.route = v; save(); render(); A.journey(); },
+  journey: () => { const { j } = marks(); open(`<h2>${esc(j.route.title)}</h2><p>Every step you log moves you along the real road. You have walked <b>${n0(j.km)} km</b> of ${n0(j.end)}.</p>${roadLine(j)}<ol class="peaks">${j.route.stops.map(([n, k]) => `<li class="${k <= j.km ? 'got' : n === j.next[0] ? 'now' : ''}"><span>${esc(n)}</span><span>${n0(k)} km</span></li>`).join('')}</ol><h3>Change my walk</h3><p class="muted">Your distance comes with you.</p><div class="chips">${ROUTES.map(r => `<button data-a="route" data-v="${r.id}" aria-pressed="${s.route === r.id}">${esc(r.title)} <small>${n0(r.stops.at(-1)[1])} km</small></button>`).join('')}</div><p class="muted">Distances are approximate. Steps become kilometres using your height.</p>`); },
+  game: () => { const e = L.expedition(L.altitude(s).m), gs = s.goals.filter(g => !g.archived);
+    open(`<h2>How the climb works</h2><p>Every goal you tick moves you up a real mountain. When you reach the top, you start the next, taller one.</p><p>You are on <b>${esc(e.name)}</b>. ${esc(PEAKS[e.index][2])} It is ${n0(e.height)} m high and you have ${n0(e.height - e.at)} m to go.</p><h3>What earns metres</h3><table><tbody>${gs.map(g => `<tr><td>${esc(g.name)}${g.target > 1 ? ` <small>${g.pts} m each, ${g.target} a ${g.per}</small>` : `<small>${g.per === 'day' ? 'Every day' : 'Once a week'}</small>`}</td><td class="r">${g.pts * g.target}</td></tr>`).join('')}<tr><td>All weekly goals done<small>Bonus</small></td><td class="r">100</td></tr><tr><td>Each kilo your trend drops<small>Bonus</small></td><td class="r">100</td></tr></tbody></table>
+    <h3>Streaks</h3><p>Do any three daily goals and the day counts. Every seven days in a row earns a rest day, which covers one miss.</p><h3>The mountains</h3><ol class="peaks">${PEAKS.map(([n, h, w], i) => `<li class="${i < e.index || e.laps ? 'got' : i === e.index ? 'now' : ''}"><span>${esc(n)}<small>${esc(w)}</small></span><span>${n0(h)} m</span></li>`).join('')}</ol>`); },
   eat: v => { let f = s.foods.find(x => x.id === v); const lib = !f && FOODS.find(x => x.id === v); f ||= lib; if (!f) return; const y = scrollY; commit(() => { if (lib) s.foods.push({ ...lib }); eat(f); }, `${f.n}, ${f.k} cal`); scrollTo(0, y); },
   same: () => { const m = slotNow(); commit(() => { for (const f of L.dayOf(s, L.addDays(sel, -1)).food.filter(f => f.m === m)) day().food.push({ ...f, e: uid() }); }, `${m} copied`); },
   weigh: () => { const d = L.dayOf(s, sel), w = d.w ?? L.weights(s).at(-1)?.w ?? s.profile.startWeight;
-    open(`<h2>${sel === today ? "What's your weight today?" : 'Weight on ' + L.fmtDay(sel)}</h2><form data-f="weigh"><div class="step"><button type="button" data-a="nudge" data-v="-0.1" aria-label="Down 0.1">&minus;</button><input class="num" name="w" type="number" inputmode="decimal" step="0.1" min="30" max="400" value="${w}" required aria-label="Weight in kg"><button type="button" data-a="nudge" data-v="0.1" aria-label="Up 0.1">+</button></div><p class="muted">kg. One day means little, the trend is what counts.</p>${field('Waist, cm (optional, try once a fortnight)', 'waist', d.waist, 'type="number" inputmode="decimal" step="0.5" min="30" max="250"')}<button class="btn wide">Save</button></form>`); },
-  nudge: v => { const i = $('[name=w]', sheet); i.value = (Number(i.value) + Number(v)).toFixed(1); },
+    open(`<h2>${sel === today ? "What's your weight today?" : 'Weight on ' + L.fmtDay(sel)}</h2><form data-f="weigh"><div class="step"><button type="button" data-a="nudge" data-v="-0.1" aria-label="Down 0.1">&minus;</button><input class="num" name="w" type="number" inputmode="decimal" step="any" min="30" max="400" value="${L.kg(w)}" required onfocus="this.select()" aria-label="Weight in kg"><button type="button" data-a="nudge" data-v="0.1" aria-label="Up 0.1">+</button></div><p class="muted">kg. One day means little, the trend is what counts.</p>${field('Waist, cm (optional, try once a fortnight)', 'waist', d.waist, 'type="number" inputmode="decimal" step="0.5" min="30" max="250"')}<button class="btn wide">Save</button></form>`); },
+  nudge: v => { const i = $('[name=w]', sheet); i.value = L.kg(Number(i.value) + Number(v)); },
   steps: () => open(`<h2>Steps ${sel === today ? 'today' : 'on ' + L.fmtDay(sel)}</h2><form data-f="steps">${field('Steps', 'steps', L.dayOf(s, sel).steps, 'type="number" inputmode="numeric" min="0" max="200000" required')}<button type="button" class="btn ghost wide" data-a="allsteps">I hit ${n0(s.profile.steps)}</button><button class="btn wide">Save</button></form>`),
   allsteps: () => { $('[name=steps]', sheet).value = s.profile.steps; $('form', sheet).requestSubmit(); },
   close: v => { const k = v || sel, d = L.dayOf(s, k), has = d.food.length; if (!has) { sel = k; go('food'); return toast('Log some food first.'); }
@@ -234,7 +282,7 @@ const opt = v => v === '' || v == null ? undefined : +v;
 const FORMS = {
   setup1: o => { if (!okProfile(o)) return; setup.p = L.normalise({ profile: o }).profile; setup.step = 2; render(); scrollTo(0, 0); },
   setupfood: o => { setup.custom.push({ id: 'c_' + uid(), n: o.n, s: '1 serve', k: +o.k, p: 0, c: 'Meals' }); keep(); },
-  weigh: o => { shut(); const n = new Date(); commit(() => { const d = day(); d.w = +o.w; if (sel === today) d.wt = L.pad(n.getHours()) + ':' + L.pad(n.getMinutes()); d.waist = opt(o.waist); }, `${+o.w} kg logged`); },
+  weigh: o => { shut(); const n = new Date(); commit(() => { const d = day(); d.w = Math.round(o.w * 100) / 100; if (sel === today) d.wt = L.pad(n.getHours()) + ':' + L.pad(n.getMinutes()); d.waist = opt(o.waist); }, `${L.kg(+o.w)} kg logged`); },
   steps: o => { shut(); commit(() => { day().steps = +o.steps; }, `${n0(+o.steps)} steps`); },
   close: o => { shut(); commit(() => { const d = day(o.k); d.steps = opt(o.steps); d.sleep = opt(o.sleep); d.hunger = opt(o.hunger); d.note = o.note.trim() || undefined; d.closed = true; }, 'Day finished', o.k); },
   quickcal: o => { shut(); commit(() => eat({ n: o.n.trim() || 'Quick calories', k: +o.k, p: +o.p || 0 }), `${+o.k} cal logged`); },
