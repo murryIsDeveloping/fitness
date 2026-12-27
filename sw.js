@@ -1,5 +1,5 @@
 // Offline support: files come from the cache. Bump V whenever any file changes, or phones keep the old version.
-const V = 'ascent-2';
+const V = 'ascent-3';
 const FILES = ['./', 'index.html', 'css/app.css', 'fonts/barlow-condensed-600.woff2', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/data.js', 'js/moves.js', 'js/logic.js', 'js/charts.js', 'js/export.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

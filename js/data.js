@@ -184,12 +184,11 @@ export const GUIDES = [
 ];
 
 // Walking routes, road distances in km, rounded. Your steps move you along.
-const MS = [['Melbourne', 0], ['Seymour', 100], ['Benalla', 210], ['Albury', 325], ['Gundagai', 505], ['Yass', 605], ['Goulburn', 690], ['Mittagong', 775], ['Sydney', 880]];
-const BS = [['Brisbane', 0], ['Gold Coast', 80], ['Byron Bay', 165], ['Grafton', 320], ['Coffs Harbour', 400], ['Port Macquarie', 550], ['Newcastle', 765], ['Sydney', 920]];
-const back = r => r.map(([n, k]) => [n, r.at(-1)[1] - k]).reverse();
 export const ROUTES = [
-  { id: 'mel-syd', stops: MS }, { id: 'bne-syd', stops: BS }, { id: 'syd-mel', stops: back(MS) }, { id: 'syd-bne', stops: back(BS) },
-  { id: 'lap', title: 'Lap of Australia', stops: [['Sydney', 0], ['Brisbane', 920], ['Rockhampton', 1540], ['Townsville', 2260], ['Cairns', 2600], ['Darwin', 5400], ['Broome', 7270], ['Perth', 9500], ['Adelaide', 12200], ['Melbourne', 12930], ['Sydney again', 13810]] },
+  { id: "gc-syd", stops: [["Gold Coast", 0], ["Coolangatta", 25], ["Byron Bay", 90], ["Ballina", 115], ["Grafton", 240], ["Coffs Harbour", 320], ["Port Macquarie", 470], ["Newcastle", 685], ["Sydney", 840]] },
+  { id: "syd-mel", stops: [["Sydney", 0], ["Mittagong", 105], ["Goulburn", 190], ["Yass", 275], ["Gundagai", 375], ["Albury", 555], ["Benalla", 670], ["Seymour", 780], ["Melbourne", 880]] },
+  { id: "gc-cns", stops: [["Gold Coast", 0], ["Brisbane", 80], ["Noosa", 215], ["Bundaberg", 440], ["Rockhampton", 700], ["Mackay", 1035], ["Airlie Beach", 1185], ["Townsville", 1420], ["Cairns", 1760]] },
+  { id: "lap", title: "Lap of Australia", stops: [["Gold Coast", 0], ["Brisbane", 80], ["Rockhampton", 700], ["Townsville", 1420], ["Cairns", 1760], ["Darwin", 4560], ["Broome", 6430], ["Perth", 8660], ["Adelaide", 11360], ["Melbourne", 12090], ["Sydney", 12970], ["Gold Coast again", 13810]] },
 ].map(r => ({ title: `${r.stops[0][0]} to ${r.stops.at(-1)[0]}`, ...r }));
 
 // Lifetime totals. [id, name, unit, steps on the ladder]
