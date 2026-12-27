@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>Ascent tests</title><pre id="o"></pre><script type="module">
+import * as L from '../js/logic.js'; import { demo } from '../js/demo.js'; import { report, calendar } from '../js/export.js'; import { DEFAULT_GOALS } from '../js/data.js';
+const out = []; const ok = (n, c, x = '') => out.push(`${c ? 'PASS' : 'FAIL'} ${n} ${c ? '' : JSON.stringify(x)}`), T = '2026-12-27', near = (a, b, e) => Math.abs(a - b) <= e;
+const mk = d => L.normalise({ profile: { sex: 'm', birthYear: 1990, height: 180, startWeight: 90, goalWeight: 80, startDate: '2026-01-01', activity: 'light', pace: .5, kcal: 2000, protein: 140, steps: 10000 }, days: d });
+try {
+ok('date across DST and year', L.addDays('2026-12-31', 1) === '2027-01-01' && L.diffDays('2026-09-01', '2026-11-01') === 61);
+ok('week starts Monday', L.weekStart(T) === '2026-12-21' && L.weekStart('2026-12-21') === '2026-12-21');
+const pl = L.plan(mk({}).profile, 90); ok('plan', pl.tdee > 2300 && pl.tdee < 2700 && near(pl.tdee - pl.kcal, 550, 6), pl);
+ok('floor applies', L.plan({ ...mk({}).profile, sex: 'f', height: 150, activity: 'low', pace: .75 }, 50).kcal === 1200);
+const food = [{ n: 'x', k: 1900, p: 150, q: 1, m: 'Lunch', e: 'a' }];
+let s = mk({ [T]: { food, ticks: {} } }), g = id => s.goals.find(x => x.id === id);
+ok('zone needs a finished day', !L.isDone(s, g('zone'), T)); s.days[T].closed = true; ok('zone', L.isDone(s, g('zone'), T));
+s.days[T].food[0].k = 600; ok('undereating is not rewarded', !L.isDone(s, g('zone'), T)); s.days[T].food[0].k = 1900;
+s.profile.kcal = 1700; s.days[T].t = { k: 2000, p: 140, s: 10000 }; ok('old target kept for old days', L.isDone(s, g('zone'), T));
+s = mk({ '2026-12-21': { ticks: { jog: 2 } }, '2026-12-27': { ticks: { jog: 1 } }, '2026-12-28': { ticks: { jog: 1 } } }); ok('week count', L.weekCount(s, g('jog'), T) === 3);
+s = mk({ [T]: { ticks: { jog: 9 } } }); ok('points are capped', L.altitude(s).m === 120, L.altitude(s));
+s = mk({ [T]: { ticks: { jog: 3, climb: 1, legs: 1, full: 1 } } }); ok('perfect week bonus', L.altitude(s).m === 120 + 60 + 80 + 100, L.altitude(s));
+g('jog').archived = T; ok('stopped goal keeps metres', L.altitude(s).m >= 360);
+const kept = k => ({ [k]: { w: 90, closed: true, steps: 12000, food } }); let d = {}; for (let i = 1; i <= 8; i++) d = { ...d, ...kept(L.addDays(T, -i)) };
+ok('today does not break streak', L.streak(mk(d), T).n === 8, L.streak(mk(d), T)); delete d[L.addDays(T, -1)]; ok('rest day covers a miss', L.streak(mk(d), T).n === 7, L.streak(mk(d), T)); delete d[L.addDays(T, -2)]; ok('two misses reset', L.streak(mk(d), T).n === 0, L.streak(mk(d), T));
+ok('expedition', L.expedition(251).name === 'Table Mountain' && L.expedition(250).at === 250 && L.expedition(200000).laps === 3, L.expedition(200000));
+d = {}; for (let i = 0; i < 28; i++) d[L.addDays(T, -i)] = { w: 85 + i * .07, food, closed: true, steps: 11000 }; let a = L.analyse(mk(d), T);
+ok('losing: good, maintenance found', a.status === 'good' && near(a.rate, -.49, .01) && near(a.maint, 1900 + 539, 10) && !!a.eta, a);
+for (const k in d) d[k].w = 85; a = L.analyse(mk(d), T); ok('stall lowers target sensibly', a.status === 'stall' && a.suggest === 1700, a);
+for (const k in d) if (L.toDate(k).getDate() % 2) d[k].closed = false, d[k].food = []; a = L.analyse(mk(d), T); ok('gaps block target cut', a.suggest === null && a.findings[0].title.startsWith('Gaps'), a);
+a = L.analyse(mk({}), T); ok('empty data does not crash', a.status === 'early', a);
+const bad = L.normalise({ profile: { height: 'x' }, days: { nope: 1, [T]: { w: '<img>', food: [null, { n: 'a', k: 'z' }] } }, goals: 'x' }); ok('bad file is cleaned', !bad.profile && bad.days[T].w === undefined && bad.days[T].food[0].k === 0);
+const dm = L.normalise(demo(T, 'stall')); ok('round trip', JSON.stringify(L.normalise(JSON.parse(JSON.stringify(dm)))) === JSON.stringify(dm));
+const nx = (h, st) => L.nextUp(st, T, new Date(2026, 11, 27, h, 5)); ok('asks for weight in the morning', nx(7, mk({})).act === 'weigh'); ok('squat prompt', nx(12, mk({ [T]: { w: 90 } })).arg === 'snack');
+const b = report(dm, T, 90), txt = String.fromCharCode(...b.slice(0, 8)); let raw = ''; b.forEach(c => raw += String.fromCharCode(c)); const xr = +raw.match(/startxref\n(\d+)/)[1], offs = [...raw.slice(xr).matchAll(/(\d{10}) 00000 n/g)].map(m => +m[1]);
+ok('pdf structure', txt === '%PDF-1.4' && raw.slice(xr, xr + 4) === 'xref' && offs.every((o, i) => raw.startsWith(`${i + 1} 0 obj`, o)) && !raw.includes('NaN') && !raw.includes('undefined'));
+const c = calendar(dm, T); ok('calendar', (c.match(/BEGIN:VEVENT/g) || []).length === 9 && c.includes('DTSTART:20261228T170000') && c.includes('BYDAY=MO,WE,SA'), c);
+if (location.hash === '#pdf') { out.length = 0; out.push('B64' + btoa(raw) + 'END'); }
+} catch (e) { out.push('FAIL threw ' + e.stack); }
+document.getElementById('o').textContent = out.join('\n');
+</script>
