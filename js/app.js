@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { FOODS, CATS, MEALS, GUIDES, GOAL_IDEAS, DEFAULT_GOALS, PEAKS, ROUTES } from './data.js';
 import { GROUPS, OPTIONS, option, makeWorkout } from './moves.js';
 import { weightChart, kcalChart, heatmap, bindCharts, ridge } from './charts.js';
+import { FIGS, figOf, figOfMove, figure, play, stop, pause } from './figures.js';
 import { report, send, calendar } from './export.js';
 
 const KEY = 'ascent.v1', q = new URLSearchParams(location.search), DEMO = q.has('demo');
@@ -47,7 +48,12 @@ function toast(msg, undo) {
   if (undo) $('button', toastEl).onclick = () => { undo(); toastEl.hidden = true; };
   clearTimeout(tt); tt = setTimeout(() => toastEl.hidden = true, undo ? 6000 : 3500);
 }
-function open(html) { sheet.innerHTML = `<div class="sheet-in"><button class="x" data-a="shut" aria-label="Close">&times;</button>${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.focus(); sheet.scrollTop = 0; }
+function open(html) { sheet.innerHTML = `<div class="sheet-in"><button class="x" data-a="shut" aria-label="Close">&times;</button>${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.focus(); sheet.scrollTop = 0; draw(sheet); }
+// Figures are drawn and move only while on screen. Tap one to pause it. Small ones, and all of them if your phone is set to reduce motion, stay still.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const eye = new IntersectionObserver(es => es.forEach(({ target: el, isIntersecting: on }) => { const { fig: k, label } = el.dataset; if (!on) stop(el); else if (calm.matches || el.classList.contains('mini')) el.innerHTML = figure(k, label); else play(el, k, label); }), { rootMargin: '40px' });
+const draw = root => root.querySelectorAll('.fig').forEach(el => eye.observe(el));
+const fig = (key, label, size) => { const tag = size === 'mini' || size === 'card' ? 'span' : 'button'; return `<${tag} class="fig ${size}" ${tag === 'button' ? 'data-a="pause"' : ''} data-fig="${key}" data-label="${esc(label)}, stick figure"></${tag}>`; };
 const shut = () => sheet.open && sheet.close();
 sheet.addEventListener('click', e => { if (e.target === sheet) shut(); });
 
@@ -87,7 +93,7 @@ function todayView() {
   return `<section class="hero"><p class="hi">${h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening'}${name ? ', ' + esc(name) : ''}. You are climbing</p><h1>${esc(ex.name)}</h1>
     <p class="alt"><b class="num">${n0(ex.at)}</b> of ${n0(ex.height)} m<br><button class="link" data-a="game">How does this work?</button></p>
     <p class="streak"><b>${st.n}</b> day streak${st.rest ? `<br>${st.rest} rest day${st.rest > 1 ? 's' : ''} saved` : ''}</p>${ridge(ex.index, ex.at / ex.height)}</section>
-  <section class="next"><div><h2>${esc(nx.title)}</h2><p>${esc(nx.text)}</p></div><div class="acts">${nx.btn ? `<button class="btn" data-a="${nx.act}" data-v="${esc(nx.arg || '')}" data-today="1">${esc(nx.btn)}</button>` : ''}${nx.reps ? `<button class="btn ghost" data-a="reps" data-v="${nx.reps}:-5" aria-label="5 fewer">&minus;5</button><button class="btn ghost" data-a="reps" data-v="${nx.reps}:5" aria-label="5 more">+5</button>` : ''}${nx.swap ? `<button class="btn ghost" data-a="swap" data-v="${esc(nx.swap)}">Something else</button><button class="btn ghost" data-a="pick" data-v="${esc(nx.swap)}">See all</button>` : ''}</div></section>
+  <section class="next"><div class="top3"><div><h2>${esc(nx.title)}</h2><p>${esc(nx.text)}</p></div>${nx.act === 'did' ? `<button class="show" data-a="how" data-v="${esc(nx.arg)}">${figOf(option(nx.arg)) ? fig(figOf(option(nx.arg)), option(nx.arg).title, 'card') : ''}How to do it</button>` : ''}</div><div class="acts">${nx.btn ? `<button class="btn" data-a="${nx.act}" data-v="${esc(nx.arg || '')}" data-today="1">${esc(nx.btn)}</button>` : ''}${nx.reps ? `<button class="btn ghost" data-a="reps" data-v="${nx.reps}:-5" aria-label="5 fewer">&minus;5</button><button class="btn ghost" data-a="reps" data-v="${nx.reps}:5" aria-label="5 more">+5</button>` : ''}${nx.swap ? `<button class="btn ghost" data-a="swap" data-v="${esc(nx.swap)}">Something else</button><button class="btn ghost" data-a="pick" data-v="${esc(nx.swap)}">See all</button>` : ''}</div></section>
   ${backup ? `<section class="note"><p>Your data lives only on this phone. Save a backup so you cannot lose it.</p><button class="btn ghost" data-a="backup">Back up</button></section>` : ''}
   ${walkCard()}
   ${dateBar()}
@@ -153,15 +159,17 @@ function tipsGuide() {
 function moveGuide() {
   const m = ui.mk, w = ui.made, seg = (k, list) => `<div class="seg" role="group">${list.map(([v, l]) => `<button data-a="mk" data-v="${k}:${v}" aria-pressed="${String(m[k]) === String(v)}">${l}</button>`).join('')}</div>`;
   return `<section class="next maker"><h2>Make me a workout</h2>${seg('focus', [['full', 'Full'], ['legs', 'Legs'], ['upper', 'Upper'], ['cardio', 'Cardio']])}${seg('mins', [[10, '10 min'], [20, '20 min'], [30, '30 min']])}${seg('quiet', [[false, 'Any moves'], [true, 'Quiet, no jumping']])}
-  ${w ? `<div class="made"><h3>${esc(w.title)}</h3>${workout(w)}<div class="acts"><button class="btn" data-a="didmade">I did this</button><button class="btn ghost" data-a="make">Shuffle</button></div></div>` : '<button class="btn wide" data-a="make">Make it</button>'}</section>
+  ${w ? `<div class="made"><h3>${esc(w.title)}</h3>${workout({ ...w, g: '' })}<div class="acts"><button class="btn" data-a="didmade">I did this</button><button class="btn ghost" data-a="make">Shuffle</button></div></div>` : '<button class="btn wide" data-a="make">Make it</button>'}</section>
   ${Object.entries(GROUPS).map(([id, g]) => { const n = OPTIONS.filter(o => o.g === id).length; return `<details><summary>${g.title} <small class="inl">${n}</small></summary><div><p class="muted">${g.intro}</p>${optionList(id)}</div></details>`; }).join('')}
   <section><h2>What burns the most</h2><p class="muted">Rough extra calories for someone your weight.</p><table><tbody>${L.burnTable(L.currentWeight(s)).map(([n, c, t]) => `<tr><td><b>${n}</b><small>${t}</small></td><td class="r">${c}</td></tr>`).join('')}</tbody></table><p class="muted">Do not eat these back. Your calorie target already allows for your activity level.</p></section>`;
 }
-const workout = w => `<p class="muted">${w.time}</p><p>${w.intro}</p>${w.moves.length ? `<ol class="moves">${w.moves.map(([a, b, c]) => `<li><b>${a}</b><span>${b}</span>${c ? `<p>${c}</p>` : ''}</li>`).join('')}</ol>` : ''}`;
+const workout = w => { const k = figOf(w);
+  return `<p class="muted">${w.time}</p><p>${w.intro}</p>${k ? `${fig(k, w.title, 'big')}<ol class="steps">${FIGS[k].how.map(x => `<li>${x}</li>`).join('')}</ol><p><b>Watch for:</b> ${FIGS[k].watch}</p>` : ''}${w.moves.length ? `${k ? '<h3>The session</h3>' : ''}<ol class="moves">${w.moves.map(([a, b, c]) => { const m = figOfMove(a);
+    return m && m !== k ? `<li class="has">${fig(m, a, 'mid')}<div><b>${a}</b><span>${b}</span>${c ? `<p><b>${c}</b></p>` : ''}<p>${FIGS[m].how.join(' ')}</p><p><b>Watch for:</b> ${FIGS[m].watch}</p></div></li>` : `<li><b>${a}</b><span>${b}</span>${c ? `<p>${c}</p>` : ''}</li>`; }).join('')}</ol>` : ''}`; };
 // Suggested first; ones you hid go last and can be brought back.
 function optionList(group) {
   const on = L.ranked(s, group, today), off = OPTIONS.filter(o => o.g === group && s.skip.includes(o.id) && !on.includes(o));
-  return `<ul class="opts">${[...on, ...off].map((o, i) => `<li><details class="opt"><summary><b>${o.title}</b><small>${L.amount(s, o)}${i === 0 ? ', try this next' : off.includes(o) ? ', hidden from suggestions' : ''}</small></summary><div>${workout({ ...o, time: L.amount(s, o) })}<button class="link" data-a="skip" data-v="${o.id}">${s.skip.includes(o.id) ? 'Suggest this again' : 'Do not suggest this'}</button></div></details><button class="btn ghost" data-a="did" data-v="${o.id}" aria-label="I did ${o.title}">Did it</button></li>`).join('')}</ul>`;
+  return `<ul class="opts">${[...on, ...off].map((o, i) => `<li><details class="opt"><summary class="pic">${figOf(o) && !['jog', 'climb'].includes(o.g) ? fig(figOf(o), o.title, 'mini') : ''}<span><b>${o.title}</b><small>${L.amount(s, o)}${i === 0 ? ', try this next' : off.includes(o) ? ', hidden from suggestions' : ''}</small></span></summary><div>${workout({ ...o, time: L.amount(s, o) })}<button class="link" data-a="skip" data-v="${o.id}">${s.skip.includes(o.id) ? 'Suggest this again' : 'Do not suggest this'}</button></div></details><button class="btn ghost" data-a="did" data-v="${o.id}" aria-label="I did ${o.title}">Did it</button></li>`).join('')}</ul>`;
 }
 
 /* ---------- Plan ---------- */
@@ -200,6 +208,7 @@ function profileFields(v, first) {
 function render() {
   document.body.classList.toggle('setting-up', !s.profile);
   view.innerHTML = !s.profile ? setupView() : { today: todayView, food: foodView, progress: progressView, guide: guideView, plan: planView }[tab]();
+  draw(view);
   document.querySelectorAll('nav button').forEach(b => b.toggleAttribute('aria-current', b.dataset.v === tab));
 }
 const go = t => { tab = t; history.replaceState(null, '', location.pathname + location.search + '#' + t); render(); scrollTo(0, 0); };
@@ -228,6 +237,8 @@ const A = {
   untick: v => commit(() => { const d = day(); if (--d.ticks[v] <= 0) delete d.ticks[v]; const i = (d.moves || []).findLastIndex(m => m.g === v); if (i >= 0) d.moves.splice(i, 1); }, 'Removed one'),
   pick: (v, _el, g) => { const G = GROUPS[v]; g ||= L.goalFor(s, v); open(`<h2>${G.title}</h2><p>${G.intro}</p>${optionList(v)}${v === 'jog' && L.goalFor(s, 'indoor')?.how === 'jog' ? `<h3>Indoors instead</h3>${optionList('indoor')}` : ''}${g ? `<button class="link" data-a="justtick" data-v="${esc(g.id)}">I did something else, just tick it</button>` : ''}`); },
   justtick: v => { shut(); commit(() => { const d = day(); d.ticks[v] = (d.ticks[v] || 0) + 1; (d.moves ??= []).push({ g: v, id: 'other', n: 'Something else' }); }, 'Ticked'); },
+  how: v => { const o = option(v); open(`<h2>${o.title}</h2>${workout({ ...o, time: L.amount(s, o) })}<button class="btn wide" data-a="did" data-v="${o.id}">Done</button>`); },
+  pause: (_v, el) => pause(el),
   swap: v => { L.swap(v); keep(); },
   did: v => { const o = option(v); shut(); L.unswap(o.g); record(o.g, o.id, o.title); },
   didmade: () => { const w = ui.made; ui.made = null; record(w.g, '', w.title); },
